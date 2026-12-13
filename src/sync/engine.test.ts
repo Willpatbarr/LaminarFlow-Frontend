@@ -582,6 +582,65 @@ describe('two tabs on one queue, with an agent changing other fields (LFW-120)',
     })
 })
 
+// LFW-116. The title field keeps the version and the text it began on while the
+// user goes on typing, across its saves. When one of those saves was refused
+// because an agent changed the description, and went again on the agent's
+// version, the next save must still count that save as the user's own and not
+// as someone else's title.
+describe('typing a title while an agent edits the description (LFW-116)', () => {
+    const typing = { base: 3, was: { title: 'T' } }
+
+    it('the next save starts from the user\'s own merged save, not from someone else\'s title', async () => {
+        const server = ticketServer(ticket({ version: 3, title: 'T', description: '' }))
+        const { engine, db } = await startEngine()
+        server.write({ description: 'AGENT-X1 desc' })
+        await engine.updateTicket('t-1', { title: 'T X1' }, typing)
+        await engine.idle()
+        expect(server.now()).toMatchObject({ title: 'T X1', description: 'AGENT-X1 desc', version: 5 })
+
+        await engine.updateTicket('t-1', { title: 'T X1 X2' }, typing)
+        await engine.idle()
+
+        expect(server.puts.map((put) => put.ifMatch)).toEqual(['"3"', '"4"', '"5"'])
+        expect(server.now()).toMatchObject({ title: 'T X1 X2', description: 'AGENT-X1 desc' })
+        expect(await local(db)).toMatchObject({ tickets: [{ title: 'T X1 X2' }], outbox: [] })
+    })
+
+    it('a save queued behind the user\'s own save in flight starts from that save', async () => {
+        const server = ticketServer(ticket({ version: 3, title: 'T', description: '' }))
+        const { engine, db } = await startEngine()
+        const release = server.hold()
+        await engine.updateTicket('t-1', { title: 'T X1' }, typing)
+        await vi.waitFor(() => expect(server.puts).toHaveLength(1))
+        await engine.updateTicket('t-1', { title: 'T X1 X2' }, typing)
+        release()
+        // The agent writes after the first save landed and before the second.
+        const again = server.hold()
+        await vi.waitFor(() => expect(server.puts).toHaveLength(2))
+        server.write({ description: 'AGENT-X1 desc' })
+        again()
+        await engine.idle()
+
+        expect(server.now()).toMatchObject({ title: 'T X1 X2', description: 'AGENT-X1 desc' })
+        expect(await local(db)).toMatchObject({ tickets: [{ title: 'T X1 X2' }], outbox: [] })
+    })
+
+    it('still refuses the user\'s description over the agent\'s, which that save went past', async () => {
+        const server = ticketServer(ticket({ version: 3, title: 'T', description: '' }))
+        const { engine, db } = await startEngine()
+        server.write({ description: 'AGENT-X1 desc' })
+        await engine.updateTicket('t-1', { title: 'T X1' }, typing)
+        await engine.idle()
+
+        // A description edit the user began before the agent's change reached them.
+        await engine.updateTicket('t-1', { description: 'Mine' }, { base: 3, was: { description: '' } })
+        await engine.idle()
+
+        expect(server.now()).toMatchObject({ description: 'AGENT-X1 desc' })
+        expect((await local(db)).outbox).toMatchObject([{ state: 'conflict', clashing: ['description'] }])
+    })
+})
+
 describe('update from the version an edit began on (LAM-131)', () => {
     const sentAs = (seen: (string | null)[]) => (request: Request) => {
         seen.push(request.headers.get('If-Match'))

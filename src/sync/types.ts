@@ -405,6 +405,11 @@ type EntryBase<N extends EntityName> = {
      *  server's value differs) and which they did not touch (LAM-131). When
      *  edits are folded together the earliest value of each field is kept. */
     was?: Record<string, unknown>
+    /** The version an edit was first sent on, kept once a refusal has moved it
+     *  onto someone else's version (merged, not contested). When it lands, an
+     *  edit that began on this version starts from it for the fields in `was`:
+     *  those are the user's own words, not someone else's (LFW-116). */
+    began?: number
     /** With a conflict: the fields of `was` the other writer also changed. */
     clashing?: string[]
     /** When the user did it. Becomes the local row's `updated_at`. */
