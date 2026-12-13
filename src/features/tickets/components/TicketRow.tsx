@@ -162,7 +162,14 @@ function LoadedTicketRow(props: LoadedRow) {
         setTimeout(() => editButton?.focus())
     }
 
+    // What the form started from. Save sends only what the person changed from
+    // these, on the version they saw: the row updates live underneath an open
+    // form, and comparing with the live row sent back a status or title someone
+    // else had just set (LFW-113).
+    let began = { title: '', status_id: null as string | null, version: 0 }
+
     function startEditing() {
+        began = { title: props.ticket.title, status_id: props.ticket.status_id, version: props.ticket.version }
         setTitle(props.ticket.title)
         setStatusId(props.ticket.status_id ?? '')
         setBlankTried(false)
@@ -177,11 +184,14 @@ function LoadedTicketRow(props: LoadedRow) {
         }
         if (tooLong()) return
         const patch: { title?: string; status_id?: string | null } = {}
-        if (next !== props.ticket.title) patch.title = next
-        if ((statusId() || null) !== props.ticket.status_id) patch.status_id = statusId() || null
+        if (next !== began.title) patch.title = next
+        if ((statusId() || null) !== began.status_id) patch.status_id = statusId() || null
         stopEditing()
-        // Nothing changed queues nothing.
-        if (Object.keys(patch).length > 0) void updateTicket(id(), patch)
+        // Nothing changed queues nothing. A field someone else changed while the
+        // form was open is a conflict only if the person changed it too.
+        if (Object.keys(patch).length > 0) {
+            void updateTicket(id(), patch, { base: began.version, was: { title: began.title, status_id: began.status_id } })
+        }
     }
 
     // `undefined` when there is no conflict: the table renders the "below" box

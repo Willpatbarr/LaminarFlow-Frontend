@@ -11,6 +11,7 @@ import {
     wipeLocalData,
     type Ticket,
 } from '@/sync'
+import { FakeWebSocket } from '@/sync/testing/fakeSocket'
 import { listRoutes, ME, ticket } from '@/sync/testing/harness'
 import { openApp, startAnonymous } from '@/testing/app'
 import { bodyOf, ok, problem } from '@/testing/fetch'
@@ -387,6 +388,48 @@ describe('an inline edit in the list that lost to someone else\'s', () => {
         await waitFor(() => expect(screen.queryByRole('region', { name: 'This ticket needs a decision' })).not.toBeInTheDocument())
         expect(screen.getByRole('button', { name: 'Edit Mine' })).toBeEnabled()
         await waitFor(() => expect(sync.outbox).toEqual([]))
+    })
+})
+
+// LFW-113. The row updates live under an open form; Save sends only what the
+// person changed from what the form started with, on the version they saw.
+describe('an inline edit while someone else changes the ticket', () => {
+    const live = (row: Ticket) => ({ type: 'ticket.updated', ticket_id: row.id, version: row.version, actor_id: 'acc-sarah', at: row.updated_at, ticket: row })
+
+    async function editWhileMoved(moved: Ticket, typed: string, answers: (() => Response)[]) {
+        const { puts } = await openConflicted(answers, { url: '/' })
+        const user = userEvent.setup()
+        await user.click(await screen.findByRole('button', { name: 'Edit Write the outbox' }))
+        FakeWebSocket.last.hello()
+        FakeWebSocket.last.receive(live(moved))
+        await vi.waitFor(() => expect(sync.tickets.find((t) => t.id === 't-1')?.version).toBe(moved.version))
+        await user.type(screen.getByLabelText('Title'), `${typed}{Enter}`)
+        return puts
+    }
+
+    it('keeps a status someone set while the form was open', async () => {
+        const moved = ticket({ status_id: 's-done', description: 'Old words', version: 4, updated_by: 'acc-sarah' })
+        const puts = await editWhileMoved(moved, ' q', [
+            () => conflictResponse('ticket_conflict', moved),
+            () => ok(ticket({ title: 'Write the outbox q', status_id: 's-done', description: 'Old words', version: 5, updated_by: ME })),
+        ])
+
+        await waitFor(() => expect(puts).toHaveLength(2))
+        await waitFor(() => expect(sync.outbox).toEqual([]))
+        // Sent on the version the form opened on, then again on theirs with their status.
+        expect(puts.map((put) => put.ifMatch)).toEqual(['"3"', '"4"'])
+        expect(puts.at(-1)!.body).toMatchObject({ title: 'Write the outbox q', status_id: 's-done' })
+        expect(screen.queryByRole('region', { name: 'This ticket needs a decision' })).not.toBeInTheDocument()
+    })
+
+    it('shows the conflict panel when someone changed the title the person also changed', async () => {
+        const renamed = ticket({ title: 'Agent title', description: 'Old words', version: 4, updated_by: 'acc-sarah' })
+        const puts = await editWhileMoved(renamed, ' q', [() => conflictResponse('ticket_conflict', renamed)])
+
+        // The form opened on the old title, so what was typed lands after it.
+        const region = await panel()
+        expect(within(region).getByText('Agent title')).toBeInTheDocument()
+        expect(puts.map((put) => put.ifMatch)).toEqual(['"3"'])
     })
 })
 
