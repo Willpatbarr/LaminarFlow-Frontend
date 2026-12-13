@@ -41,6 +41,8 @@ type PropertyPickerProps = {
     disabled?: boolean
     /** Marks the button invalid and renders the message under it. */
     error?: string
+    /** A line under the property, read with it: "Also in Sprint 4". */
+    note?: string
     /** "Create new epic…": offered at the foot of the list. */
     create?: { label: string; onCreate: () => void }
     /** Receives a handle to open the list from outside (the `S` shortcut). */
@@ -50,6 +52,8 @@ type PropertyPickerProps = {
 export function PropertyPicker(props: PropertyPickerProps) {
     const [open, setOpen] = createSignal(false)
     const errorId = createUniqueId()
+    const noteId = createUniqueId()
+    const described = () => [props.note ? noteId : '', props.error ? errorId : ''].filter(Boolean).join(' ') || undefined
     const shown = () =>
         props.value === '' ? props.noneLabel : (props.options.find((option) => option.value === props.value)?.label ?? props.noneLabel)
     props.register?.({ open: () => setOpen(true) })
@@ -70,7 +74,7 @@ export function PropertyPicker(props: PropertyPickerProps) {
                         disabled={props.disabled}
                         aria-label={`${props.label}: ${shown()}`}
                         aria-invalid={props.error ? 'true' : undefined}
-                        aria-describedby={props.error ? errorId : undefined}
+                        aria-describedby={described()}
                         {...trigger}
                     >
                         <span class="prop__name t-meta">{props.label}</span>
@@ -92,6 +96,9 @@ export function PropertyPicker(props: PropertyPickerProps) {
                     />
                 )}
             </Popover>
+            <Show when={props.note}>
+                <span id={noteId} class="prop__note t-meta">{props.note}</span>
+            </Show>
             <Show when={props.error}>
                 <span id={errorId} class="input__error t-meta">{props.error}</span>
             </Show>

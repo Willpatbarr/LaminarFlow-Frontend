@@ -9,7 +9,7 @@ import { connectSyncToSession, wipeLocalData } from '@/sync'
 import { listRoutes, ME, page, ticket } from '@/sync/testing/harness'
 import { bodyOf, ok, stubFetch } from '@/testing/fetch'
 import { ALL_PERMISSIONS } from '@/testing/permissions'
-import { expectProperty, pickProperty } from '@/testing/properties'
+import { expectProperty, pickProperty, property } from '@/testing/properties'
 
 // The pickers on the ticket page and the side panel on the list (LAM-103),
 // through the real route tree, store and engine; only `fetch` is stubbed.
@@ -115,6 +115,43 @@ describe('the ticket page pickers', () => {
 
         await pickProperty(user, 'Epic', 'None')
         await vi.waitFor(() => expect(puts.at(-1)).toMatchObject({ epic_id: null }))
+    })
+
+    // LKIT-55: a ticket in more than one sprint (added from two sprint pages).
+    it('names the other sprints a ticket is in, and keeps them when the shown one changes', async () => {
+        const sprints = ['sp-1', 'sp-2', 'sp-3'].map((id, i) => ({ id, project_id: 'p-1', name: `Sprint ${i + 1}`, start_date: null, end_date: null, ...stamp }))
+        const calls: string[] = []
+        await open('/tickets/t-1', {
+            ...listRoutes([ticket({ version: 3 })], [], [], { ...HIERARCHY, sprints }),
+            'POST /api/v1/tickets/list': async (request) => {
+                const body = await bodyOf(request)
+                const inSprint = JSON.stringify(body.filter ?? '').match(/sp-(\d)/)?.[0]
+                if (inSprint) return page(inSprint === 'sp-1' || inSprint === 'sp-2' ? [ticket({ version: 3 })] : [])
+                return page([ticket({ version: 3 })])
+            },
+            'POST /api/v1/sprints/sp-3/tickets': () => {
+                calls.push('join sp-3')
+                return new Response(null, { status: 204 })
+            },
+            'DELETE /api/v1/sprints/sp-1/tickets/t-1': () => {
+                calls.push('leave sp-1')
+                return new Response(null, { status: 204 })
+            },
+            'DELETE /api/v1/sprints/sp-2/tickets/t-1': () => {
+                calls.push('leave sp-2')
+                return new Response(null, { status: 204 })
+            },
+            'PUT /api/v1/tickets/t-1': async (request) => ok(ticket({ ...(await bodyOf(request)), version: 4, updated_by: ME })),
+            'GET /api/v1/tickets/t-1': () => ok(ticket({ version: 5 })),
+        })
+        await vi.waitFor(() => expectProperty('Sprint', 'Sprint 1'))
+        await vi.waitFor(async () => expect(await property('Sprint')).toHaveAccessibleDescription('Also in Sprint 2'))
+
+        const user = userEvent.setup()
+        await pickProperty(user, 'Sprint', 'Sprint 3')
+        await vi.waitFor(() => expectProperty('Sprint', 'Sprint 3'))
+        await vi.waitFor(() => expect(calls).toEqual(['leave sp-1', 'join sp-3']))
+        expect(await property('Sprint')).toHaveAccessibleDescription('Also in Sprint 2')
     })
 
     it('keeps a deleted epic as "Unknown epic" until it is changed', async () => {

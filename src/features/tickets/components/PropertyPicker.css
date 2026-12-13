@@ -16,6 +16,12 @@
   min-width: 0;
 }
 
+/* "Also in Sprint 4": a sprint the picker does not show (LKIT-55). */
+.prop__note {
+  padding: 0 var(--s-12);
+  color: var(--text-2);
+}
+
 .prop {
   display: inline-flex;
   align-items: center;
@@ -130,7 +136,8 @@
     color: var(--text-3);
   }
 
-  .prop-row .input__error {
+  .prop-row .input__error,
+  .prop-row .prop__note {
     padding: 0 var(--s-8);
   }
 
