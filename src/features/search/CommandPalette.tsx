@@ -49,7 +49,7 @@ type Row = {
     detail: Piece[]
     /** Aspect field the match is in. */
     field?: string
-    /** Said after the label: "Comment on ticket". */
+    /** Said after the label: "Comment on ticket: Fix login". */
     note?: string
 }
 
@@ -66,6 +66,15 @@ const routeOf = (kind: 'ticket' | 'document' | 'project', id: string) =>
 
 const titled = (title: string) => (title.trim() === '' ? '(untitled)' : title)
 
+// Which ticket or document a comment is on, by its title in the local store
+// (LKIT-58): two comment hits can then be told apart before opening one. One
+// the store does not hold (not synced to this device) is "a ticket".
+function commentNote(parent: 'ticket' | 'document', id: string): string {
+    const rows: { id: string; title: string }[] = parent === 'ticket' ? sync.tickets : sync.documents
+    const found = rows.find((row) => row.id === id)
+    return found ? `Comment on ${parent}: ${titled(found.title)}` : `Comment on a ${parent}`
+}
+
 function serverRow(item: SearchItem, words: string[]): Row | null {
     const snippet = parseSnippet(item.snippet)
     const title = titled(item.title)
@@ -78,7 +87,7 @@ function serverRow(item: SearchItem, words: string[]): Row | null {
             href: routeOf(parent, item.parent_id),
             label: snippet.length > 0 ? snippet : highlight(title, words),
             detail: [],
-            note: `Comment on ${parent}`,
+            note: commentNote(parent, item.parent_id),
         }
     }
     // A hit in the title shows the snippet as the label; a hit elsewhere keeps
