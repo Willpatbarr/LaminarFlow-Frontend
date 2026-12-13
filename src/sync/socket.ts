@@ -91,6 +91,10 @@ export type SocketDeps = {
     /** The server said `hello`. `first` is true for the first one since start. */
     onOpen?: (info: { first: boolean }) => void
     onStateChange?: (state: ConnectionState) => void
+    /** The server closed the feed with 4401: the credential it was opened with
+     *  has ended (`signed_out`, `account_deleted`, `token_revoked`). The socket
+     *  holds until `release()`; reconnecting would only be refused. */
+    onSignedOut?: (reason: string) => void
 }
 
 export type RealtimeSocket = {
@@ -101,8 +105,14 @@ export type RealtimeSocket = {
     /** While paused nothing is open and nothing is tried; unpausing connects at
      *  once. For a 401: reconnecting would be refused until the user signs in. */
     setPaused(paused: boolean): void
+    /** Ends the hold a 4401 put on: the user has signed in again. Connects at
+     *  once unless paused. */
+    release(): void
     state(): ConnectionState
 }
+
+/** The close code the server uses when the connection's credential ends. */
+export const SIGNED_OUT_CLOSE = 4401
 
 /** The feed's URL for the page it is called from: same origin, `ws:` or `wss:`
  *  to match. */
@@ -120,6 +130,9 @@ export function createSocket(deps: SocketDeps): RealtimeSocket {
 
     let phase: 'new' | 'running' | 'stopped' = 'new'
     let paused = false
+    // Set by a 4401 close: unlike a pause it is not undone by the engine's
+    // status, only by `release()` after a sign-in.
+    let held = false
     let state: ConnectionState = 'offline'
     // The attempt that counts. Every handler checks it is still the one, so a
     // socket we gave up on cannot report anything afterwards.
@@ -189,6 +202,20 @@ export function createSocket(deps: SocketDeps): RealtimeSocket {
         }, delay(failures))
     }
 
+    // The server ended the session's feed on purpose (backend docs/realtime.md,
+    // LMFS-68). Retrying would be refused at the handshake for ever, so this
+    // holds and says so; signing in again is the way back.
+    function signedOut(socket: SocketLike, reason: string) {
+        if (current !== socket) return
+        drop(socket)
+        current = null
+        live = false
+        clearTimers()
+        held = true
+        setState('offline')
+        deps.onSignedOut?.(reason)
+    }
+
     function handle(socket: SocketLike, data: unknown) {
         // Binary frames do not exist in this protocol; a frame that is not
         // JSON is not for us. Either way it is not worth dropping a good
@@ -227,7 +254,7 @@ export function createSocket(deps: SocketDeps): RealtimeSocket {
     function connect() {
         if (retry !== null) timer.clear(retry)
         retry = null
-        if (!isRunning() || paused || current) return
+        if (!isRunning() || paused || held || current) return
         if (!isOnline()) {
             setState('offline')
             return
@@ -256,7 +283,10 @@ export function createSocket(deps: SocketDeps): RealtimeSocket {
         socket.onmessage = (event) => {
             if (current === socket) handle(socket, event.data)
         }
-        socket.onclose = () => lost(socket)
+        socket.onclose = (event) => {
+            if (event?.code === SIGNED_OUT_CLOSE) signedOut(socket, event.reason)
+            else lost(socket)
+        }
         socket.onerror = () => lost(socket)
         greetingDeadline = timer.set(() => {
             greetingDeadline = null
@@ -267,7 +297,7 @@ export function createSocket(deps: SocketDeps): RealtimeSocket {
     // The network or the tab came back: whatever the backoff has grown to, the
     // reason for it may be gone, so start again from the short end.
     function nudge() {
-        if (!isRunning() || paused || current) return
+        if (!isRunning() || paused || held || current) return
         failures = 0
         connect()
     }
@@ -323,5 +353,12 @@ export function createSocket(deps: SocketDeps): RealtimeSocket {
         }
     }
 
-    return { start, stop, setPaused, state: () => state }
+    function release() {
+        if (!held) return
+        held = false
+        failures = 0
+        connect()
+    }
+
+    return { start, stop, setPaused, release, state: () => state }
 }

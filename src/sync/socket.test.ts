@@ -340,6 +340,53 @@ describe('pausing', () => {
     })
 })
 
+describe('the server ends the session (4401)', () => {
+    it('holds instead of retrying, and says the session was signed out', () => {
+        const signedOut: string[] = []
+        const { socket, clock, net, tab } = setup({ onSignedOut: (reason) => signedOut.push(reason) })
+        socket.start()
+        FakeWebSocket.last.hello()
+
+        FakeWebSocket.last.closeWith(4401, 'signed_out')
+
+        expect(signedOut).toEqual(['signed_out'])
+        expect(socket.state()).toBe('offline')
+        expect(clock.nextDelay()).toBeNull()
+        net.goOnline()
+        tab.show()
+        // The engine's status reaching the socket again is not a sign-in.
+        socket.setPaused(true)
+        socket.setPaused(false)
+        expect(FakeWebSocket.instances).toHaveLength(1)
+    })
+
+    it('connects again at once when released after a sign-in', () => {
+        const { socket } = setup()
+        socket.start()
+        FakeWebSocket.last.hello()
+        FakeWebSocket.last.closeWith(4401, 'token_revoked')
+
+        socket.release()
+
+        expect(FakeWebSocket.instances).toHaveLength(2)
+        FakeWebSocket.last.hello()
+        expect(socket.state()).toBe('live')
+    })
+
+    it('still retries any other close', () => {
+        const signedOut: string[] = []
+        const { socket, clock } = setup({ onSignedOut: (reason) => signedOut.push(reason) })
+        socket.start()
+        FakeWebSocket.last.hello()
+
+        FakeWebSocket.last.closeWith(1001, 'going away')
+
+        expect(signedOut).toEqual([])
+        expect(socket.state()).toBe('reconnecting')
+        expect(clock.nextDelay()).not.toBeNull()
+    })
+})
+
 describe('stop', () => {
     it('closes the socket, cancels the timers and drops the listeners', () => {
         const { socket, clock, net, tab, states } = setup()
