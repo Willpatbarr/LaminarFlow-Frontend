@@ -221,6 +221,45 @@ describe('making an epic, sprint, milestone or label from a picker', () => {
         await vi.waitFor(() => expect(removed).toEqual(['sp-1']))
     })
 
+    // LKIT-11: the same rule as the Swift app (d7efe0d): the new sprint takes the
+    // shown one's place and the ticket's other sprints stay.
+    it('puts a new sprint in place of the shown one and keeps the ticket\'s other sprints', async () => {
+        const sprints = ['sp-1', 'sp-2'].map((id, i) => ({ id, project_id: 'p-1', name: `Sprint ${i + 1}`, start_date: null, end_date: null, ...stamp }))
+        const calls: string[] = []
+        await open('/tickets/t-1', {
+            ...listRoutes([ticket({ version: 3 })], [], [], { ...HIERARCHY, sprints }),
+            'POST /api/v1/tickets/list': async (request) => {
+                const body = await bodyOf(request)
+                const inSprint = JSON.stringify(body.filter ?? '').match(/sp-(\d)/)?.[0]
+                if (inSprint) return page(inSprint === 'sp-1' || inSprint === 'sp-2' ? [ticket({ version: 3 })] : [])
+                return page([ticket({ version: 3 })])
+            },
+            'POST /api/v1/sprints': async (request) => ok({ id: 'sp-new', ...(await bodyOf(request)), ...stamp }),
+            'POST /api/v1/sprints/sp-new/tickets': () => {
+                calls.push('join sp-new')
+                return new Response(null, { status: 204 })
+            },
+            'DELETE /api/v1/sprints/sp-1/tickets/t-1': () => {
+                calls.push('leave sp-1')
+                return new Response(null, { status: 204 })
+            },
+            'DELETE /api/v1/sprints/sp-2/tickets/t-1': () => {
+                calls.push('leave sp-2')
+                return new Response(null, { status: 204 })
+            },
+            'PUT /api/v1/tickets/t-1': async (request) => ok(ticket({ ...(await bodyOf(request)), version: 4, updated_by: ME })),
+            'GET /api/v1/tickets/t-1': () => ok(ticket({ version: 5 })),
+        })
+        await vi.waitFor(() => expectProperty('Sprint', 'Sprint 1'))
+        await vi.waitFor(async () => expect(await property('Sprint')).toHaveAccessibleDescription('Also in Sprint 2'))
+
+        const user = userEvent.setup()
+        await createFrom(user, 'Sprint', 'sprint', 'Sprint 3')
+        await vi.waitFor(() => expectProperty('Sprint', 'Sprint 3'))
+        await vi.waitFor(() => expect([...calls].sort()).toEqual(['join sp-new', 'leave sp-1']))
+        expect(await property('Sprint')).toHaveAccessibleDescription('Also in Sprint 2')
+    }, 20_000)
+
     it('applies a label made from the label picker', async () => {
         const { all, puts } = routes()
         await open('/tickets/t-1', {
