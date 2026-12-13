@@ -1,4 +1,4 @@
-import type { ActivityEntry } from "@/sync";
+import { readViaToken, type ActivityEntry } from "@/sync";
 
 /*
 ┌─ activity ──────────────────────────────────────
@@ -14,6 +14,8 @@ import type { ActivityEntry } from "@/sync";
 // its latest time); `members` is every entry in it, newest first. Run on the whole
 // merged list, so a live `activity.created` joins an open group by being regrouped.
 // An entry without an actor (a deleted account) is never grouped: it may not be one person.
+// Nor are a person's own edits and an agent's through their token (LFW-109): same
+// actor, but the line names the token, so the token must be the same too.
 
 export const GROUP_WINDOW_MS = 10 * 60 * 1000;
 
@@ -27,6 +29,13 @@ export type ActivityGroup = {
 const isDescriptionEdit = (e: ActivityEntry) =>
   e.kind === "field_changed" && e.field === "description";
 
+const tokenKey = (e: ActivityEntry) => {
+  const token = readViaToken(e.via_token);
+  return token === null ? "" : `${token.id ?? ""}|${token.label}`;
+};
+
+const sameToken = (a: ActivityEntry, b: ActivityEntry) => tokenKey(a) === tokenKey(b);
+
 export function groupActivity(entries: ActivityEntry[]): ActivityGroup[] {
   const groups: ActivityGroup[] = [];
   for (const entry of entries) {
@@ -39,6 +48,7 @@ export function groupActivity(entries: ActivityEntry[]): ActivityGroup[] {
       isDescriptionEdit(previous) &&
       entry.actor_id !== null &&
       entry.actor_id === previous.actor_id &&
+      sameToken(entry, previous) &&
       entry.entity_type === previous.entity_type &&
       entry.entity_id === previous.entity_id &&
       Math.abs(Date.parse(previous.created_at) - Date.parse(entry.created_at)) <=

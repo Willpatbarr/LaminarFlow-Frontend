@@ -2,6 +2,7 @@ import type { components } from '@/api/schema'
 
 import { answer, isNullableString, isString, listAll, PAGE_SIZE, type Codec, type RemoteEvent } from '../http'
 import type { Comment, CommentFields } from '../types'
+import { readViaToken } from '../viaToken'
 import type { Entity } from './entity'
 
 /*
@@ -41,6 +42,7 @@ export const toComment = (body: CommentBody): Comment => ({
     created_at: body.created_at,
     updated_at: body.updated_at,
     edited_at: body.edited_at ?? null,
+    via_token: readViaToken(body.via_token),
     version: 1,
 })
 
@@ -140,6 +142,8 @@ export const commentEntity: Entity<'comment'> = {
             created_at: at,
             updated_at: at,
             edited_at: null,
+            // Made here, in a session: no token. The server's copy replaces it.
+            via_token: null,
             version: 1,
         }),
         edit: (base, fields, { at }) => ({ ...base, ...fields, updated_at: at, edited_at: at }),

@@ -5,7 +5,7 @@
         "additionalProperties": false,
         "properties": {
           "actor_id": {
-            "description": "The account that made the change; a token acts as its owner. Null when the account has been deleted or the write had none: render \"someone\".",
+            "description": "The account that made the change; a token acts as its owner (via_token says which token). Null when the account has been deleted or the write had none: render \"someone\".",
             "type": [
               "string",
               "null"
@@ -81,6 +81,32 @@
               "string",
               "null"
             ]
+          },
+          "via_token": {
+            "additionalProperties": false,
+            "description": "The API token the write was made with (LFW-109), or null for a write made in a browser or app session, and for writes made before tokens were recorded. A token acts as its owner, so the account is the same either way: this is what tells a change an agent made with a person's own token from one the person made by hand.",
+            "properties": {
+              "id": {
+                "description": "The token's id, as in POST /api/v1/auth/tokens/list. Null once the token row itself is gone (its account was deleted); the label stays.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "label": {
+                "description": "The token's label when the write was made. A copy: it stays after the token is revoked or deleted.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "label"
+            ],
+            "type": [
+              "object",
+              "null"
+            ]
           }
         },
         "required": [
@@ -94,6 +120,7 @@
           "summary_after",
           "name_before",
           "name_after",
+          "via_token",
           "created_at"
         ],
         "type": "object"
@@ -519,6 +546,158 @@
         ],
         "type": "object"
       },
+      "Box": {
+        "additionalProperties": false,
+        "properties": {
+          "hue": {
+            "description": "A colour name: slate, blue, teal, green, amber, clay, rust or violet.",
+            "type": "string"
+          },
+          "pieces": {
+            "items": {
+              "$ref": "#/components/schemas/Piece"
+            },
+            "type": "array"
+          },
+          "project_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "symbol": {
+            "description": "The icon beside the project's name, an SF Symbol name.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "project_id",
+          "hue",
+          "symbol",
+          "pieces"
+        ],
+        "type": "object"
+      },
+      "Change": {
+        "additionalProperties": false,
+        "properties": {
+          "before_project_id": {
+            "description": "move_project: the project it goes in front of. Omit for the end.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "do": {
+            "enum": [
+              "add_project",
+              "set_project",
+              "move_project",
+              "remove_project",
+              "add_piece",
+              "set_piece",
+              "move_piece",
+              "remove_piece"
+            ],
+            "type": "string"
+          },
+          "hue": {
+            "description": "add_project (omit for the least used) and set_project (omit to keep).",
+            "type": "string"
+          },
+          "piece": {
+            "$ref": "#/components/schemas/Piece",
+            "description": "add_piece, with an id the caller makes; and set_piece, which replaces the piece of that id where it is."
+          },
+          "piece_id": {
+            "description": "move_piece and remove_piece.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "pieces": {
+            "description": "add_project: what the box starts with.",
+            "items": {
+              "$ref": "#/components/schemas/Piece"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "position": {
+            "description": "add_project, add_piece and move_piece: the place it takes, counted from 0. Omit for the end.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "project_id": {
+            "description": "Every *_project change, and add_piece.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "symbol": {
+            "description": "add_project (omit for a folder) and set_project (omit to keep).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "do"
+        ],
+        "type": "object"
+      },
+      "ChangeDashboardInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/ChangeDashboardInputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "changes": {
+            "description": "Made in order, all in one transaction.",
+            "items": {
+              "$ref": "#/components/schemas/Change"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "changes"
+        ],
+        "type": "object"
+      },
+      "ChangeDashboardOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/ChangeDashboardOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "dashboard": {
+            "$ref": "#/components/schemas/DashboardBody"
+          },
+          "skipped": {
+            "description": "The index in changes of each one that was not made, because what it names is gone or already there, it does not fit, or it is not valid.",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "dashboard",
+          "skipped"
+        ],
+        "type": "object"
+      },
       "ColumnBody": {
         "additionalProperties": false,
         "properties": {
@@ -661,6 +840,32 @@
             "description": "When the row last changed: its body, or for a review request also its review_status. Not an edit marker; use edited_at.",
             "format": "date-time",
             "type": "string"
+          },
+          "via_token": {
+            "additionalProperties": false,
+            "description": "The API token the comment was created with (LFW-109), or null for a write made in a browser or app session, and for writes made before tokens were recorded. A token acts as its owner, so the account is the same either way: this is what tells a change an agent made with a person's own token from one the person made by hand. An edit does not change it.",
+            "properties": {
+              "id": {
+                "description": "The token's id, as in POST /api/v1/auth/tokens/list. Null once the token row itself is gone (its account was deleted); the label stays.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "label": {
+                "description": "The token's label when the write was made. A copy: it stays after the token is revoked or deleted.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "label"
+            ],
+            "type": [
+              "object",
+              "null"
+            ]
           }
         },
         "required": [
@@ -675,7 +880,8 @@
           "review_status",
           "created_at",
           "updated_at",
-          "edited_at"
+          "edited_at",
+          "via_token"
         ],
         "type": "object"
       },
@@ -1088,6 +1294,11 @@
             "default": false,
             "description": "Skip the board. A project with no board is legal and renders empty. Optional; omitted means false, a project with its board.",
             "type": "boolean"
+          },
+          "key": {
+            "description": "The letters of the project's ticket ids: 3 to 5 capital letters, unique within the workspace. Optional; omitted means one is chosen from the name - the initials of three or more words, otherwise the first three letters - with a letter added if that is taken.",
+            "pattern": "^[A-Z]{3,5}$",
+            "type": "string"
           },
           "name": {
             "description": "1 to 100 characters (not bytes), and not only whitespace.",
@@ -1516,6 +1727,46 @@
           "created_at",
           "expires_at",
           "token"
+        ],
+        "type": "object"
+      },
+      "DashboardBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/DashboardBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "projects": {
+            "description": "One box per project, in the order they are shown.",
+            "items": {
+              "$ref": "#/components/schemas/Box"
+            },
+            "type": "array"
+          },
+          "updated_at": {
+            "description": "Null until the first change.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "version": {
+            "description": "Rises by one with every change. 0 until the first.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "projects",
+          "updated_at"
         ],
         "type": "object"
       },
@@ -3490,6 +3741,81 @@
         ],
         "type": "object"
       },
+      "Piece": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "count",
+              "list",
+              "milestone",
+              "progress",
+              "pin"
+            ],
+            "type": "string"
+          },
+          "milestone_id": {
+            "description": "milestone and progress: the milestone shown. Absent is the project's current milestone.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "pin": {
+            "$ref": "#/components/schemas/Pin",
+            "description": "pin: what is pinned."
+          },
+          "status_id": {
+            "description": "count and list: the status shown. Absent is the tickets with no status.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind"
+        ],
+        "type": "object"
+      },
+      "Pin": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "What is pinned. Required for everything but a link.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "title": {
+            "description": "A link's name; its address is shown without one.",
+            "maxLength": 200,
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "ticket",
+              "document",
+              "folder",
+              "epic",
+              "sprint",
+              "milestone",
+              "view",
+              "link"
+            ],
+            "type": "string"
+          },
+          "url": {
+            "description": "A link's address: http, https, laminarview or laminarmap.",
+            "maxLength": 2000,
+            "type": "string"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "type": "object"
+      },
       "PingBody": {
         "additionalProperties": false,
         "properties": {
@@ -3618,6 +3944,13 @@
           "id": {
             "type": "string"
           },
+          "key": {
+            "description": "The letters of the project's ticket ids: 3 to 5 capital letters, unique within the workspace. A ticket of project MMA is MMA-12. Null only for a project created before keys existed and not yet given one.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "name": {
             "type": "string"
           },
@@ -3629,6 +3962,7 @@
           "id",
           "team_id",
           "name",
+          "key",
           "board_id",
           "columns"
         ],
@@ -3809,6 +4143,11 @@
             ],
             "format": "uri",
             "readOnly": true,
+            "type": "string"
+          },
+          "key": {
+            "description": "A new key: 3 to 5 capital letters, unique within the workspace. Optional; omitted leaves the key as it is. Changing it changes the id of every ticket in the project - MMA-12 becomes MOB-12 - and the numbers stay.",
+            "pattern": "^[A-Z]{3,5}$",
             "type": "string"
           },
           "name": {
@@ -4049,6 +4388,32 @@
             "description": "When the body or the review_status last changed (or it went stale). Not an edit marker: use edited_at.",
             "format": "date-time",
             "type": "string"
+          },
+          "via_token": {
+            "additionalProperties": false,
+            "description": "The API token the request was created with (LFW-109), or null for a write made in a browser or app session, and for writes made before tokens were recorded. A token acts as its owner, so the account is the same either way: this is what tells a change an agent made with a person's own token from one the person made by hand. An edit does not change it.",
+            "properties": {
+              "id": {
+                "description": "The token's id, as in POST /api/v1/auth/tokens/list. Null once the token row itself is gone (its account was deleted); the label stays.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "label": {
+                "description": "The token's label when the write was made. A copy: it stays after the token is revoked or deleted.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "label"
+            ],
+            "type": [
+              "object",
+              "null"
+            ]
           }
         },
         "required": [
@@ -4068,7 +4433,8 @@
           "edited_at",
           "decided_by",
           "decided_at",
-          "decision_note"
+          "decision_note",
+          "via_token"
         ],
         "type": "object"
       },
@@ -4596,6 +4962,13 @@
           "id": {
             "type": "string"
           },
+          "identifier": {
+            "description": "What a person calls the ticket: the project's key, a hyphen, and number - MMA-12. It follows the project's key, so it changes if the key does. Null when number is, or when the project has no key.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "label_ids": {
             "description": "The ticket's labels, in id order. Never null; empty for none.",
             "items": {
@@ -4610,6 +4983,14 @@
             "description": "The ticket's milestone. Null is normal.",
             "type": [
               "string",
+              "null"
+            ]
+          },
+          "number": {
+            "description": "The ticket's number within its project. Counts up from 1, is never reused, and never changes. Null only for a ticket written around the API.",
+            "format": "int64",
+            "type": [
+              "integer",
               "null"
             ]
           },
@@ -4655,6 +5036,8 @@
           "project_id",
           "title",
           "description",
+          "number",
+          "identifier",
           "status_id",
           "assignee_id",
           "epic_id",
@@ -4820,6 +5203,13 @@
           "id": {
             "type": "string"
           },
+          "identifier": {
+            "description": "What a person calls the ticket: the project's key, a hyphen, and number - MMA-12. It follows the project's key, so it changes if the key does. Null when number is, or when the project has no key.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "label_ids": {
             "description": "The ticket's labels, in id order. Never null; empty for none.",
             "items": {
@@ -4834,6 +5224,14 @@
             "description": "The ticket's milestone. Null is normal.",
             "type": [
               "string",
+              "null"
+            ]
+          },
+          "number": {
+            "description": "The ticket's number within its project. Counts up from 1, is never reused, and never changes. Null only for a ticket written around the API.",
+            "format": "int64",
+            "type": [
+              "integer",
               "null"
             ]
           },
@@ -4880,6 +5278,8 @@
           "project_id",
           "title",
           "description",
+          "number",
+          "identifier",
           "status_id",
           "assignee_id",
           "epic_id",
@@ -7245,6 +7645,74 @@
         "summary": "Edit a comment's body (author only)"
       }
     },
+    "/api/v1/dashboard": {
+      "get": {
+        "description": "Each account has one, seen by nobody else. Empty at version 0 until it is first changed. It holds choices, not numbers: what a piece says is read from the tickets.",
+        "operationId": "get-dashboard",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Fetch your dashboard"
+      }
+    },
+    "/api/v1/dashboard/changes": {
+      "post": {
+        "description": "A list of small changes rather than a whole layout, so two devices (or a person and an agent) changing it at once keep both changes. A change that no longer applies is skipped and listed in `skipped`, which makes sending the same changes again safe. Announced as `dashboard.updated`, to this account's connections only.",
+        "operationId": "change-dashboard",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeDashboardInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeDashboardOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Change your dashboard"
+      }
+    },
     "/api/v1/document-folders": {
       "post": {
         "description": "A folder belongs to one project and may sit inside another folder of it. Announced as `document_folder.created`.",
@@ -8069,7 +8537,7 @@
     },
     "/api/v1/export": {
       "post": {
-        "description": "Session only: a token caller gets 403 `insufficient_scope` (token export waits for an `export:read` permission). `application/zip` holding one JSON file per table (`tickets.json`, `documents.json` without bodies, `teams.json`, `projects.json`, `settings.json`, `aspect_types.json`, and so on), `documents/\u003cid\u003e.md` with each document's body as Markdown (aspect documents get one section per field, headed by the field's label), and `manifest.json` with the schema version, time and row counts. Archived records are included. Passwords, API tokens and sessions are not. Attachment records are in `attachments.json`; the file bytes are not in the zip (use `scripts/backup.sh`). All of it is read in one transaction, so the files agree with each other. This is an export for people and scripts, not a backup.",
+        "description": "Session only: a token caller gets 403 `insufficient_scope` (token export waits for an `export:read` permission). `application/zip` holding one JSON file per table (`tickets.json`, `documents.json` without bodies, `teams.json`, `projects.json`, `settings.json`, `aspect_types.json`, and so on), `documents/\u003cid\u003e.md` with each document's body as Markdown (aspect documents get one section per field, headed by the field's label), and `manifest.json` with the schema version, time and row counts. It holds only what the caller can read over the API: the rows of the caller's workspaces, shared saved views and the caller's own private ones, and the caller's own dashboard. Archived records are included. Passwords, API tokens and sessions are not. Attachment records are in `attachments.json`; the file bytes are not in the zip (use `scripts/backup.sh`). All of it is read in one transaction, so the files agree with each other. This is an export for people and scripts, not a backup.",
         "operationId": "export-data",
         "responses": {
           "200": {
@@ -8103,7 +8571,7 @@
             "description": "Error"
           }
         },
-        "summary": "Export everything as a zip"
+        "summary": "Export what you can read as a zip"
       }
     },
     "/api/v1/labels": {
@@ -8623,7 +9091,7 @@
     },
     "/api/v1/projects": {
       "post": {
-        "description": "Seeds one board with a column per status the team has, each mapped to that status. This is the second bootstrap point: board is project-scoped, so it cannot be seeded when the team is created. A project created from a bare team gets a board with no columns.",
+        "description": "Seeds one board with a column per status the team has, each mapped to that status. This is the second bootstrap point: board is project-scoped, so it cannot be seeded when the team is created. A project created from a bare team gets a board with no columns. 409 `project_key_taken` when `key` is given and another project of the workspace has it.",
         "operationId": "create-project",
         "parameters": [
           {
@@ -8690,7 +9158,7 @@
     },
     "/api/v1/projects/list": {
       "post": {
-        "description": "Reads a page. POST rather than GET because nested and/or filters do not encode cleanly in a query string, and a per-caller ticket list is not cacheable - so a GET would buy nothing and cost expressiveness. Nothing is written.\n\nPagination is keyset: pass the previous page's `next_cursor` back as `cursor`. A cursor is only valid for the filter and sort it was minted under; changing either restarts from the first page.\n\nFilterable and sortable fields:\n\n- `created_at` (time)\n- `name` (text)\n- `team` (uuid)\n- `updated_at` (time)\n\nPage size defaults to 50 and may not exceed 200.",
+        "description": "Reads a page. POST rather than GET because nested and/or filters do not encode cleanly in a query string, and a per-caller ticket list is not cacheable - so a GET would buy nothing and cost expressiveness. Nothing is written.\n\nPagination is keyset: pass the previous page's `next_cursor` back as `cursor`. A cursor is only valid for the filter and sort it was minted under; changing either restarts from the first page.\n\nFilterable and sortable fields:\n\n- `created_at` (time)\n- `key` (text)\n- `name` (text)\n- `team` (uuid)\n- `updated_at` (time)\n\nPage size defaults to 50 and may not exceed 200.",
         "operationId": "list-projects",
         "requestBody": {
           "content": {
@@ -8728,6 +9196,37 @@
       }
     },
     "/api/v1/projects/{id}": {
+      "delete": {
+        "description": "Its tickets (archived ones too, with their comments, files and history), epics, sprints, milestones, boards and document folders go with it, and nothing but a backup brings them back. Its documents are kept: they move to the project's team. Each document moved is announced as `document.updated`, then the project as `project.deleted`.",
+        "operationId": "delete-project",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Delete a project and its tickets, for good"
+      },
       "get": {
         "operationId": "get-project",
         "parameters": [
@@ -8766,7 +9265,7 @@
         "summary": "Fetch one project"
       },
       "put": {
-        "description": "Last write wins: a project has no version, so there is no `If-Match`. Project names are not unique. Announced as `project.updated`.",
+        "description": "Last write wins: a project has no version, so there is no `If-Match`. Project names are not unique; keys are, within the workspace, and a taken one is 409 `project_key_taken`. Announced as `project.updated`.",
         "operationId": "update-project",
         "parameters": [
           {
@@ -8811,7 +9310,7 @@
             "description": "Error"
           }
         },
-        "summary": "Rename a project"
+        "summary": "Rename a project, or change its key"
       }
     },
     "/api/v1/projects/{id}/boards": {
@@ -10396,7 +10895,7 @@
     },
     "/api/v1/tickets/list": {
       "post": {
-        "description": "Reads a page. POST rather than GET because nested and/or filters do not encode cleanly in a query string, and a per-caller ticket list is not cacheable - so a GET would buy nothing and cost expressiveness. Nothing is written.\n\nPagination is keyset: pass the previous page's `next_cursor` back as `cursor`. A cursor is only valid for the filter and sort it was minted under; changing either restarts from the first page.\n\nFilterable and sortable fields:\n\n- `assignee` (uuid)\n- `created_at` (time)\n- `description` (text)\n- `epic` (uuid)\n- `label` (uuid_set)\n- `milestone` (uuid)\n- `position` (number)\n- `project` (uuid)\n- `sprint` (uuid_set)\n- `status` (uuid)\n- `title` (text)\n- `updated_at` (time)\n- `version` (number)\n\nPage size defaults to 50 and may not exceed 200.",
+        "description": "Reads a page. POST rather than GET because nested and/or filters do not encode cleanly in a query string, and a per-caller ticket list is not cacheable - so a GET would buy nothing and cost expressiveness. Nothing is written.\n\nPagination is keyset: pass the previous page's `next_cursor` back as `cursor`. A cursor is only valid for the filter and sort it was minted under; changing either restarts from the first page.\n\nFilterable and sortable fields:\n\n- `assignee` (uuid)\n- `created_at` (time)\n- `description` (text)\n- `epic` (uuid)\n- `label` (uuid_set)\n- `milestone` (uuid)\n- `number` (number)\n- `position` (number)\n- `project` (uuid)\n- `sprint` (uuid_set)\n- `status` (uuid)\n- `title` (text)\n- `updated_at` (time)\n- `version` (number)\n\nPage size defaults to 50 and may not exceed 200.",
         "operationId": "list-tickets",
         "requestBody": {
           "content": {

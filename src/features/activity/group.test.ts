@@ -48,6 +48,18 @@ describe("groupActivity", () => {
     expect(describeGroup(groups[0], names)).toBe("You edited the description (4×)");
   });
 
+  it("keeps a person's own edits apart from an agent's through their token (LFW-109)", () => {
+    const via = { id: "tok-1", label: "agent" };
+    const groups = groupActivity([
+      { ...edit("c", 2), via_token: via },
+      { ...edit("b", 1), via_token: via },
+      edit("a", 0),
+    ]);
+    expect(groups.map((g) => g.members.map((m) => m.id))).toEqual([["c", "b"], ["a"]]);
+    expect(describeGroup(groups[0], names)).toBe("You (via token agent) edited the description (2×)");
+    expect(describeGroup(groups[1], names)).toBe("You changed the description");
+  });
+
   it("chains: each edit only needs to be within 10 minutes of its neighbour", () => {
     expect(ids([edit("c", 20), edit("b", 10), edit("a", 0)])).toEqual([["c", "b", "a"]]);
   });
