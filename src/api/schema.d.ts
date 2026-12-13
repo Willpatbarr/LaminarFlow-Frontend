@@ -680,6 +680,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/dashboard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Fetch your dashboard
+         * @description Each account has one, seen by nobody else. Empty at version 0 until it is first changed. It holds choices, not numbers: what a piece says is read from the tickets.
+         */
+        get: operations["get-dashboard"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dashboard/changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Change your dashboard
+         * @description A list of small changes rather than a whole layout, so two devices (or a person and an agent) changing it at once keep both changes. A change that no longer applies is skipped and listed in `skipped`, which makes sending the same changes again safe. Announced as `dashboard.updated`, to this account's connections only.
+         */
+        post: operations["change-dashboard"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/document-folders": {
         parameters: {
             query?: never;
@@ -907,8 +947,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Export everything as a zip
-         * @description Session only: a token caller gets 403 `insufficient_scope` (token export waits for an `export:read` permission). `application/zip` holding one JSON file per table (`tickets.json`, `documents.json` without bodies, `teams.json`, `projects.json`, `settings.json`, `aspect_types.json`, and so on), `documents/<id>.md` with each document's body as Markdown (aspect documents get one section per field, headed by the field's label), and `manifest.json` with the schema version, time and row counts. Archived records are included. Passwords, API tokens and sessions are not. Attachment records are in `attachments.json`; the file bytes are not in the zip (use `scripts/backup.sh`). All of it is read in one transaction, so the files agree with each other. This is an export for people and scripts, not a backup.
+         * Export what you can read as a zip
+         * @description Session only: a token caller gets 403 `insufficient_scope` (token export waits for an `export:read` permission). `application/zip` holding one JSON file per table (`tickets.json`, `documents.json` without bodies, `teams.json`, `projects.json`, `settings.json`, `aspect_types.json`, and so on), `documents/<id>.md` with each document's body as Markdown (aspect documents get one section per field, headed by the field's label), and `manifest.json` with the schema version, time and row counts. It holds only what the caller can read over the API: the rows of the caller's workspaces, shared saved views and the caller's own private ones, and the caller's own dashboard. Archived records are included. Passwords, API tokens and sessions are not. Attachment records are in `attachments.json`; the file bytes are not in the zip (use `scripts/backup.sh`). All of it is read in one transaction, so the files agree with each other. This is an export for people and scripts, not a backup.
          */
         post: operations["export-data"];
         delete?: never;
@@ -1106,7 +1146,7 @@ export interface paths {
         put?: never;
         /**
          * Create a project, with the board it renders with
-         * @description Seeds one board with a column per status the team has, each mapped to that status. This is the second bootstrap point: board is project-scoped, so it cannot be seeded when the team is created. A project created from a bare team gets a board with no columns.
+         * @description Seeds one board with a column per status the team has, each mapped to that status. This is the second bootstrap point: board is project-scoped, so it cannot be seeded when the team is created. A project created from a bare team gets a board with no columns. 409 `project_key_taken` when `key` is given and another project of the workspace has it.
          */
         post: operations["create-project"];
         delete?: never;
@@ -1133,6 +1173,7 @@ export interface paths {
          *     Filterable and sortable fields:
          *
          *     - `created_at` (time)
+         *     - `key` (text)
          *     - `name` (text)
          *     - `team` (uuid)
          *     - `updated_at` (time)
@@ -1156,12 +1197,16 @@ export interface paths {
         /** Fetch one project */
         get: operations["get-project"];
         /**
-         * Rename a project
-         * @description Last write wins: a project has no version, so there is no `If-Match`. Project names are not unique. Announced as `project.updated`.
+         * Rename a project, or change its key
+         * @description Last write wins: a project has no version, so there is no `If-Match`. Project names are not unique; keys are, within the workspace, and a taken one is 409 `project_key_taken`. Announced as `project.updated`.
          */
         put: operations["update-project"];
         post?: never;
-        delete?: never;
+        /**
+         * Delete a project and its tickets, for good
+         * @description Its tickets (archived ones too, with their comments, files and history), epics, sprints, milestones, boards and document folders go with it, and nothing but a backup brings them back. Its documents are kept: they move to the project's team. Each document moved is announced as `document.updated`, then the project as `project.deleted`.
+         */
+        delete: operations["delete-project"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1703,6 +1748,7 @@ export interface paths {
          *     - `epic` (uuid)
          *     - `label` (uuid_set)
          *     - `milestone` (uuid)
+         *     - `number` (number)
          *     - `position` (number)
          *     - `project` (uuid)
          *     - `sprint` (uuid_set)
@@ -1830,7 +1876,7 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         ActivityBody: {
-            /** @description The account that made the change; a token acts as its owner. Null when the account has been deleted or the write had none: render "someone". */
+            /** @description The account that made the change; a token acts as its owner (via_token says which token). Null when the account has been deleted or the write had none: render "someone". */
             actor_id: string | null;
             /** Format: date-time */
             created_at: string;
@@ -1854,6 +1900,16 @@ export interface components {
             summary_after: string | null;
             /** @description The value before the change; null for none. status_changed, assignee_changed, parent_changed (the epic), label_removed, aspect_type_changed and milestone carry the id of the thing, so they stay true after a rename. sprint_removed carries the sprint id here. title and description carry the text, cut to 200 characters. A document's fields carry the sorted ids of the fields that had a value. */
             summary_before: string | null;
+            /** @description The API token the write was made with (LFW-109), or null for a write made in a browser or app session, and for writes made before tokens were recorded. A token acts as its owner, so the account is the same either way: this is what tells a change an agent made with a person's own token from one the person made by hand. */
+            via_token: {
+                /**
+                 * Format: uuid
+                 * @description The token's id, as in POST /api/v1/auth/tokens/list. Null once the token row itself is gone (its account was deleted); the label stays.
+                 */
+                id: string | null;
+                /** @description The token's label when the write was made. A copy: it stays after the token is revoked or deleted. */
+                label: string;
+            } | null;
         };
         AddColumnInputBody: {
             /**
@@ -2060,6 +2116,68 @@ export interface components {
             name: string;
             project_id: string;
         };
+        Box: {
+            /** @description A colour name: slate, blue, teal, green, amber, clay, rust or violet. */
+            hue: string;
+            pieces: components["schemas"]["Piece"][];
+            /** Format: uuid */
+            project_id: string;
+            /** @description The icon beside the project's name, an SF Symbol name. */
+            symbol: string;
+        };
+        Change: {
+            /**
+             * Format: uuid
+             * @description move_project: the project it goes in front of. Omit for the end.
+             */
+            before_project_id?: string;
+            /** @enum {string} */
+            do: "add_project" | "set_project" | "move_project" | "remove_project" | "add_piece" | "set_piece" | "move_piece" | "remove_piece";
+            /** @description add_project (omit for the least used) and set_project (omit to keep). */
+            hue?: string;
+            /** @description add_piece, with an id the caller makes; and set_piece, which replaces the piece of that id where it is. */
+            piece?: components["schemas"]["Piece"];
+            /**
+             * Format: uuid
+             * @description move_piece and remove_piece.
+             */
+            piece_id?: string;
+            /** @description add_project: what the box starts with. */
+            pieces?: components["schemas"]["Piece"][] | null;
+            /**
+             * Format: int64
+             * @description add_project, add_piece and move_piece: the place it takes, counted from 0. Omit for the end.
+             */
+            position?: number;
+            /**
+             * Format: uuid
+             * @description Every *_project change, and add_piece.
+             */
+            project_id?: string;
+            /** @description add_project (omit for a folder) and set_project (omit to keep). */
+            symbol?: string;
+        };
+        ChangeDashboardInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/v1/schemas/ChangeDashboardInputBody.json
+             */
+            readonly $schema?: string;
+            /** @description Made in order, all in one transaction. */
+            changes: components["schemas"]["Change"][];
+        };
+        ChangeDashboardOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/v1/schemas/ChangeDashboardOutputBody.json
+             */
+            readonly $schema?: string;
+            dashboard: components["schemas"]["DashboardBody"];
+            /** @description The index in changes of each one that was not made, because what it names is gone or already there, it does not fit, or it is not valid. */
+            skipped: number[];
+        };
         ColumnBody: {
             /**
              * Format: uri
@@ -2125,6 +2243,16 @@ export interface components {
              * @description When the row last changed: its body, or for a review request also its review_status. Not an edit marker; use edited_at.
              */
             updated_at: string;
+            /** @description The API token the comment was created with (LFW-109), or null for a write made in a browser or app session, and for writes made before tokens were recorded. A token acts as its owner, so the account is the same either way: this is what tells a change an agent made with a person's own token from one the person made by hand. An edit does not change it. */
+            via_token: {
+                /**
+                 * Format: uuid
+                 * @description The token's id, as in POST /api/v1/auth/tokens/list. Null once the token row itself is gone (its account was deleted); the label stays.
+                 */
+                id: string | null;
+                /** @description The token's label when the write was made. A copy: it stays after the token is revoked or deleted. */
+                label: string;
+            } | null;
         };
         Condition: {
             /** @description A name from this resource's filter vocabulary. */
@@ -2321,6 +2449,8 @@ export interface components {
              * @default false
              */
             bare: boolean;
+            /** @description The letters of the project's ticket ids: 3 to 5 capital letters, unique within the workspace. Optional; omitted means one is chosen from the name - the initials of three or more words, otherwise the first three letters - with a letter added if that is taken. */
+            key?: string;
             /** @description 1 to 100 characters (not bytes), and not only whitespace. */
             name: string;
             /** Format: uuid */
@@ -2524,6 +2654,26 @@ export interface components {
             scopes: string[];
             /** @description The credential, for the Authorization: Bearer header. Shown here and nowhere else; it cannot be recovered. */
             token: string;
+        };
+        DashboardBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/v1/schemas/DashboardBody.json
+             */
+            readonly $schema?: string;
+            /** @description One box per project, in the order they are shown. */
+            projects: components["schemas"]["Box"][];
+            /**
+             * Format: date-time
+             * @description Null until the first change.
+             */
+            updated_at: string | null;
+            /**
+             * Format: int64
+             * @description Rises by one with every change. 0 until the first.
+             */
+            version: number;
         };
         DeleteAccountOutputBody: {
             /**
@@ -3351,6 +3501,37 @@ export interface components {
             /** @description A name from this resource's filter vocabulary. */
             field: string;
         };
+        Piece: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "count" | "list" | "milestone" | "progress" | "pin";
+            /**
+             * Format: uuid
+             * @description milestone and progress: the milestone shown. Absent is the project's current milestone.
+             */
+            milestone_id?: string;
+            /** @description pin: what is pinned. */
+            pin?: components["schemas"]["Pin"];
+            /**
+             * Format: uuid
+             * @description count and list: the status shown. Absent is the tickets with no status.
+             */
+            status_id?: string;
+        };
+        Pin: {
+            /**
+             * Format: uuid
+             * @description What is pinned. Required for everything but a link.
+             */
+            id?: string;
+            /** @description A link's name; its address is shown without one. */
+            title?: string;
+            /** @enum {string} */
+            type: "ticket" | "document" | "folder" | "epic" | "sprint" | "milestone" | "view" | "link";
+            /** @description A link's address: http, https, laminarview or laminarmap. */
+            url?: string;
+        };
         PingBody: {
             /**
              * Format: uri
@@ -3407,6 +3588,8 @@ export interface components {
             /** @description One per status the team had. Empty when bare. */
             columns: components["schemas"]["ProjectColumnBody"][] | null;
             id: string;
+            /** @description The letters of the project's ticket ids: 3 to 5 capital letters, unique within the workspace. A ticket of project MMA is MMA-12. Null only for a project created before keys existed and not yet given one. */
+            key: string | null;
             name: string;
             team_id: string;
         };
@@ -3485,6 +3668,8 @@ export interface components {
              * @example https://example.com/api/v1/schemas/RenameProjectInputBody.json
              */
             readonly $schema?: string;
+            /** @description A new key: 3 to 5 capital letters, unique within the workspace. Optional; omitted leaves the key as it is. Changing it changes the id of every ticket in the project - MMA-12 becomes MOB-12 - and the numbers stay. */
+            key?: string;
             /** @description 1 to 100 characters (not bytes), and not only whitespace. */
             name: string;
         };
@@ -3587,6 +3772,16 @@ export interface components {
              * @description When the body or the review_status last changed (or it went stale). Not an edit marker: use edited_at.
              */
             updated_at: string;
+            /** @description The API token the request was created with (LFW-109), or null for a write made in a browser or app session, and for writes made before tokens were recorded. A token acts as its owner, so the account is the same either way: this is what tells a change an agent made with a person's own token from one the person made by hand. An edit does not change it. */
+            via_token: {
+                /**
+                 * Format: uuid
+                 * @description The token's id, as in POST /api/v1/auth/tokens/list. Null once the token row itself is gone (its account was deleted); the label stays.
+                 */
+                id: string | null;
+                /** @description The token's label when the write was made. A copy: it stays after the token is revoked or deleted. */
+                label: string;
+            } | null;
         };
         ReviewerBody: {
             /** Format: uuid */
@@ -3798,10 +3993,17 @@ export interface components {
             /** @description The ticket's epic. Null is normal - the hierarchy is flexible and a ticket needs no parent. */
             epic_id: string | null;
             id: string;
+            /** @description What a person calls the ticket: the project's key, a hyphen, and number - MMA-12. It follows the project's key, so it changes if the key does. Null when number is, or when the project has no key. */
+            identifier: string | null;
             /** @description The ticket's labels, in id order. Never null; empty for none. */
             label_ids: string[] | null;
             /** @description The ticket's milestone. Null is normal. */
             milestone_id: string | null;
+            /**
+             * Format: int64
+             * @description The ticket's number within its project. Counts up from 1, is never reused, and never changes. Null only for a ticket written around the API.
+             */
+            number: number | null;
             /**
              * Format: int64
              * @description Order within a board column: sort by position, then id. A hint, not a slot - duplicates are legal. Written by POST /tickets/{id}/move; a new ticket goes to the end of its project.
@@ -3897,10 +4099,17 @@ export interface components {
             /** @description The ticket's epic. Null is normal - the hierarchy is flexible and a ticket needs no parent. */
             epic_id: string | null;
             id: string;
+            /** @description What a person calls the ticket: the project's key, a hyphen, and number - MMA-12. It follows the project's key, so it changes if the key does. Null when number is, or when the project has no key. */
+            identifier: string | null;
             /** @description The ticket's labels, in id order. Never null; empty for none. */
             label_ids: string[] | null;
             /** @description The ticket's milestone. Null is normal. */
             milestone_id: string | null;
+            /**
+             * Format: int64
+             * @description The ticket's number within its project. Counts up from 1, is never reused, and never changes. Null only for a ticket written around the API.
+             */
+            number: number | null;
             /**
              * Format: int64
              * @description Order within a board column: sort by position, then id. A hint, not a slot - duplicates are legal. Written by POST /tickets/{id}/move; a new ticket goes to the end of its project.
@@ -5493,6 +5702,68 @@ export interface operations {
             };
         };
     };
+    "get-dashboard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DashboardBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "change-dashboard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangeDashboardInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeDashboardOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     "create-document-folder": {
         parameters: {
             query?: never;
@@ -6614,6 +6885,35 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ProjectBody"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "delete-project": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {

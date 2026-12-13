@@ -5,7 +5,7 @@ import { PageLayout } from '@/components/ui/PageLayout'
 import { session } from '@/features/auth'
 import { loadMembers, memberName } from '@/features/members/members'
 import { loadNeedsMine, needsMine } from '@/features/review/feed'
-import { documentById } from '@/sync'
+import { documentById, withToken } from '@/sync'
 
 import { usePageTitle } from './pageTitle'
 
@@ -36,7 +36,7 @@ export function ReviewsPage() {
                                 </a>
                                 <span class="t-meta">
                                     {' '}
-                                    asked by {request().author_id === null ? 'someone whose account was deleted' : (memberName(request().author_id) ?? 'someone')}
+                                    asked by {withToken(request().author_id === null ? 'someone whose account was deleted' : (memberName(request().author_id) ?? 'someone'), request().via_token)}
                                 </span>
                                 <Show when={request().anchor_text}>{(quote) => <blockquote class="review-quote t-body">{quote()}</blockquote>}</Show>
                                 <p class="t-body">{request().body}</p>

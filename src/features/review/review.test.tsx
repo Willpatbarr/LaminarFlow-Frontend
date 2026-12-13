@@ -57,6 +57,11 @@ const withRequest = (rr = request(), extra: Record<string, unknown> = {}) => ({
 })
 
 describe('open requests on a document', () => {
+    it('names the token a request was made through (LFW-109)', async () => {
+        await openApp('/documents/d-1', withRequest(request({ author_id: ME, via_token: { id: 'tok-1', label: 'agent' } })))
+        expect(await screen.findByText('Review requested by you (via token agent)')).toBeInTheDocument()
+    })
+
     it('counts them, quotes the words, names who asked, and marks the field in the margin', async () => {
         await openApp('/documents/d-1', withRequest())
         expect(await screen.findByRole('button', { name: /1 open review request/ })).toBeInTheDocument()
@@ -288,6 +293,11 @@ describe('Needs my review', () => {
         expect(link).toHaveAttribute('href', '/documents/d-1')
         expect(await screen.findByText(/asked by Sam Ortiz/)).toBeInTheDocument()
         await waitFor(() => expect(within(screen.getByRole('navigation', { name: 'Main' })).getByRole('link', { name: /Needs my review/ })).toHaveTextContent('1'))
+    })
+
+    it('names the token a request was made through (LFW-109)', async () => {
+        await openApp('/reviews', withRequest(request({ via_token: { id: 'tok-1', label: 'agent' } })))
+        expect(await screen.findByText(/asked by Sam Ortiz \(via token agent\)/)).toBeInTheDocument()
     })
 
     it('drops the count as soon as I decide, and brings it back when the request reopens', async () => {

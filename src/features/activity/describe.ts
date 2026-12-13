@@ -1,4 +1,4 @@
-import type { ActivityEntry } from "@/sync";
+import { withToken, type ActivityEntry } from "@/sync";
 
 import type { ActivityGroup } from "./group";
 
@@ -31,7 +31,12 @@ export type Names = {
   folder?(id: string): string | undefined;
 };
 
+/** Who made the change, with the token it was made through (LFW-109): "You (via token CI agent)". */
 export function actorName(entry: ActivityEntry, names: Names): string {
+  return withToken(personName(entry, names), entry.via_token);
+}
+
+function personName(entry: ActivityEntry, names: Names): string {
   if (entry.actor_id === null) return "Someone";
   if (entry.actor_id === names.me && names.me !== "") return "You";
   return names.person(entry.actor_id) ?? "Someone";

@@ -16,6 +16,7 @@ import {
     isTempId,
     resolveId,
     updateComment,
+    withToken,
     type Comment,
     type EntryError,
 } from '@/sync'
@@ -189,7 +190,9 @@ function CommentItem(props: CommentItemProps) {
         if (found.kind === 'archive') return 'Deleting…'
         return found.attempts > 0 ? 'Saved on this device. Not synced yet' : 'Sending…'
     }
-    const author = () => (props.mine ? 'You' : props.comment.author_id === null ? 'Deleted account' : (memberName(props.comment.author_id) ?? 'Someone else'))
+    const person = () => (props.mine ? 'You' : props.comment.author_id === null ? 'Deleted account' : (memberName(props.comment.author_id) ?? 'Someone else'))
+    // "You (via token CI agent)" for a comment an agent posted with a token (LFW-109).
+    const author = () => withToken(person(), props.comment.via_token)
     // A body edit only (LAM-132): a review status change moves updated_at, not edited_at.
     const edited = () => !!props.comment.edited_at
 

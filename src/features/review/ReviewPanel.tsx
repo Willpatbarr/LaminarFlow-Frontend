@@ -7,7 +7,7 @@ import { TextArea } from '@/components/ui/TextArea'
 import { loadMembers, memberName } from '@/features/members/members'
 import { ShortcutHint, useScope } from '@/features/shortcuts'
 import { RelativeTime } from '@/features/tickets/components/RelativeTime'
-import { createComment, resolveId, type Comment } from '@/sync'
+import { createComment, resolveId, withToken, type Comment } from '@/sync'
 
 import { textAt } from './anchor'
 import { decideReviewRequest, type ReviewStatus } from './api'
@@ -228,7 +228,7 @@ function RequestCard(props: PanelProps & { request: Comment }) {
 
     const head = () => (
         <>
-            <span class="review__author">Review requested by {props.request.author_id === props.accountId ? 'you' : who(props.request.author_id)}</span>
+            <span class="review__author">Review requested by {withToken(props.request.author_id === props.accountId ? 'you' : who(props.request.author_id), props.request.via_token)}</span>
             <RelativeTime at={props.request.created_at} />
             <Show when={asked().length > 0}>
                 <span>Asked: {asked().map((id) => (id === props.accountId ? 'you' : who(id))).join(', ')}</span>

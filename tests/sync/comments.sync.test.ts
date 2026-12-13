@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 
 import { eventually, startClient, type Rig } from './support/rig'
-import { fields, newAccount, newWorld, serverCreate } from './support/stack'
+import { baseUrl, fields, newAccount, newWorld, serverCreate } from './support/stack'
 
 // Comments through the same engine, answered by the real server (LAM-112): the
 // Idempotency-Key on a create, the body-only edit and its author-only 403, the
@@ -112,5 +112,35 @@ describe('someone else\'s comment', () => {
 
     await other.api.DELETE('/api/v1/comments/{id}', { params: { path: { id } } })
     await eventually('the comment goes', async () => ((await localComments(rig, ticket.id)).length === 0 ? true : undefined))
+  })
+})
+
+describe('a comment made with the person\'s own API token (LFW-109)', () => {
+  it('arrives as theirs, carrying the token\'s label, by hydration and over the change feed', async () => {
+    const { me, ticket, rig } = await scene({ socket: true })
+    await eventually('the socket is live', () => rig.connection() === 'live' || undefined)
+    const made = await me.api.POST('/api/v1/auth/tokens', { body: { label: 'sync agent', scopes: ['ticket:read', 'ticket:write'] } })
+    expect(made.response.status).toBeLessThan(300)
+    const tokenId = made.data!.id
+    const viaToken = (body: string) =>
+      fetch(`${baseUrl()}/api/v1/comments`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${made.data!.token}` },
+        body: JSON.stringify({ ticket_id: ticket.id, body }),
+      })
+
+    expect((await viaToken('By the agent, live')).status).toBe(200)
+    const live = await eventually('the comment appears', async () =>
+      (await localComments(rig, ticket.id)).find((c) => c.body === 'By the agent, live'),
+    )
+    expect(live).toMatchObject({ author_id: me.accountId, via_token: { id: tokenId, label: 'sync agent' } })
+
+    await rig.engine.create('comment', { ticket_id: ticket.id, document_id: null, body: 'By hand' })
+    await rig.engine.idle()
+    await rig.engine.hydrate()
+    await rig.engine.idle()
+    const rows = await localComments(rig, ticket.id)
+    expect(rows.find((c) => c.body === 'By the agent, live')?.via_token).toEqual({ id: tokenId, label: 'sync agent' })
+    expect(rows.find((c) => c.body === 'By hand')?.via_token).toBeNull()
   })
 })

@@ -141,6 +141,15 @@ describe('the change feed', () => {
         expect((await db.snapshot()).comments.filter((comment) => comment.id === 'c-new')).toHaveLength(1)
     })
 
+    it('keeps the token a comment was made through (LFW-109); none, or a missing field, is null', async () => {
+        const { engine, db } = await started()
+        const via = { id: 'tok-1', label: 'agent' }
+        await engine.applyRemote(frame('comment.created', { ...BASE, id: 'c-2', ticket_id: 't-1', author_id: 'acc-1', body: 'agent', via_token: via } as never))
+        const rows = (await db.snapshot()).comments
+        expect(rows.find((row) => row.id === 'c-2')?.via_token).toEqual(via)
+        expect(rows.find((row) => row.id === 'c-1')?.via_token).toBeNull()
+    })
+
     it('ignores a frame that is not a whole comment', async () => {
         const { engine, db } = await started()
         await engine.applyRemote({ type: 'comment.created', comment: { id: 'c-9' }, comment_id: 'c-9' })
@@ -181,6 +190,12 @@ describe('review request events (LAM-121)', () => {
 
         await engine.applyRemote(frame('review_request.updated', { ...request, review_status: 'approved' }))
         expect((await statusOf(db))?.review_status).toBe('approved')
+    })
+
+    it('keeps the token the request was made through (LFW-109)', async () => {
+        const { engine, db } = await started()
+        await engine.applyRemote(frame('review_request.created', { ...request, via_token: { id: null, label: 'agent' } }))
+        expect((await statusOf(db))?.via_token).toEqual({ id: null, label: 'agent' })
     })
 
     it('ignores a frame whose request is not whole or not the one named', async () => {

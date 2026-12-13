@@ -1,5 +1,7 @@
 import type { components } from '@/api/schema'
 
+import type { ViaToken } from './viaToken'
+
 /*
 ┌─ sync ──────────────────────────────────────────
 │  activity.created events off the change feed (LAM-114)
@@ -12,7 +14,9 @@ import type { components } from '@/api/schema'
 // the local database. The screens that show a history listen here and put the
 // entry at the top of what they hold (skipping one they already have).
 
-export type ActivityEntry = components['schemas']['ActivityBody']
+// `via_token` (LFW-109) is optional here: a frame from a server older than it has none,
+// and the screens read a missing one as a session write.
+export type ActivityEntry = Omit<components['schemas']['ActivityBody'], 'via_token'> & { via_token?: ViaToken | null }
 
 const listeners = new Set<(entry: ActivityEntry) => void>()
 

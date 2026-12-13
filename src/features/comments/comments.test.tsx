@@ -88,6 +88,20 @@ describe('the thread on the ticket page', () => {
         expect(within(region).queryByText('Elsewhere')).toBeNull()
     })
 
+    it('names the token a comment was posted through (LFW-109), and nothing for a session comment', async () => {
+        await openApp('/tickets/t-1', {
+            ...listRoutes([ticket({ id: 't-1' })], [], [], {
+                comments: [
+                    comment({ id: 'c-1', via_token: { id: 'tok-1', label: 'webd-agent' } }),
+                    comment({ id: 'c-2', body: 'By hand', created_at: '2026-01-02T00:00:00Z', via_token: null }),
+                ],
+            }),
+        })
+        const items = await within(await thread()).findAllByRole('listitem')
+        expect(within(items[0]).getByText('You (via token webd-agent)')).toBeInTheDocument()
+        expect(within(items[1]).getByText('You')).toBeInTheDocument()
+    })
+
     it('posts a comment at once and sends it with the ticket, the body and a key', async () => {
         const posts: { key: string | null; body: Record<string, unknown> }[] = []
         await openApp('/tickets/t-1', {

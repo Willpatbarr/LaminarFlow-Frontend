@@ -30,6 +30,19 @@ const entry = (overrides: Partial<ActivityEntry>): ActivityEntry => ({
 });
 
 suite("describe", () => {
+  it("names the token a change was made through (LFW-109), and not when there is none", () => {
+    const via = { id: "tok-1", label: "webd-agent" };
+    expect(describe(entry({ actor_id: "me", via_token: via }), names)).toBe(
+      "You (via token webd-agent) created this ticket",
+    );
+    expect(
+      describe(entry({ kind: "field_changed", field: "title", summary_after: "New", via_token: via }), names),
+    ).toBe('Ann (via token webd-agent) changed the title to "New"');
+    expect(describe(entry({ actor_id: "me", via_token: null }), names)).toBe("You created this ticket");
+    // An entry from before the field existed has none at all.
+    expect(describe(entry({ actor_id: "me" }), names)).toBe("You created this ticket");
+  });
+
   it("names the actor, says You for the viewer, and Someone for a deleted account", () => {
     expect(describe(entry({}), names)).toBe("Ann created this ticket");
     expect(describe(entry({ actor_id: "me" }), names)).toBe(

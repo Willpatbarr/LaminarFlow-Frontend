@@ -1,4 +1,5 @@
 import type { components } from '@/api/schema'
+import type { ViaToken } from './viaToken'
 
 /*
 ┌─ sync ──────────────────────────────────────────
@@ -243,6 +244,8 @@ export type Comment = {
     /** When the body was last edited (LAM-132); null if never. A review status change moves
      *  `updated_at` but not this, so "(edited)" reads this. Absent on rows saved before it existed. */
     edited_at?: string | null
+    /** The API token it was created with (LFW-109); null for a session write. Absent on rows saved before it existed. */
+    via_token?: ViaToken | null
     version: number
 }
 
