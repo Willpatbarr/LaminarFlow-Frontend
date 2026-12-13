@@ -128,11 +128,51 @@
   white-space: nowrap;
 }
 
+/* At most half the bar, so the page name keeps its place and nothing makes the
+ * page wider than the phone (LFW-98). A long "2 changes need attention, 1 needs
+ * a decision" is cut with an ellipsis; tapping it opens the list in full. While
+ * that line is shown the connection is its dot alone: the word stays the hover
+ * text and the name read out, as on the collapsed rail. */
 .app-shell__status {
   display: flex;
-  flex-shrink: 0;
+  flex-shrink: 1;
   align-items: center;
   gap: var(--s-8);
+  min-width: 0;
+  max-width: 50%;
+}
+
+.app-shell__status > * {
+  min-width: 0;
+}
+
+.app-shell__status .connection {
+  flex-shrink: 0;
+}
+
+.app-shell__status:has(.pending) .connection__label {
+  display: none;
+}
+
+.app-shell__status .pending__button {
+  min-width: 0;
+}
+
+.app-shell__status .pending__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The open list is the full width under the bar, not the width of the cut line. */
+.app-shell__status .pending__list {
+  position: fixed;
+  top: var(--topbar-h);
+  right: var(--s-8);
+  left: var(--s-8);
+  max-height: calc(100dvh - var(--topbar-h) - var(--s-16));
+  overflow-y: auto;
 }
 
 /* Under the top bar, over the content. Closed it is hidden and inert, so
