@@ -107,9 +107,32 @@ describe('Command palette', () => {
         expect(dialog.getByRole('group', { name: 'Tickets' })).toBeInTheDocument()
         expect(dialog.getByRole('group', { name: 'Documents' })).toBeInTheDocument()
         await user.keyboard('{ArrowDown}{ArrowDown}')
-        expect(dialog.getByRole('option', { name: /Comment on ticket/ })).toHaveAttribute('aria-selected', 'true')
+        expect(dialog.getByRole('option', { name: /Comment on ticket: Other work/ })).toHaveAttribute('aria-selected', 'true')
         await user.keyboard('{Enter}')
         await waitFor(() => expect(history.get()).toBe('/tickets/t-2'))
+    })
+
+    // LKIT-58: a comment hit names the ticket or document it is on, so two hits can be told apart.
+    it('names the ticket or document a comment hit is on', async () => {
+        const { user, box, dialog } = await palette(
+            world(() =>
+                ok({
+                    items: [
+                        item({ type: 'comment', id: 'c-1', title: 'quokka here', snippet: '<mark>quokka</mark> here', parent_type: 'ticket', parent_id: 't-1' }),
+                        item({ type: 'comment', id: 'c-2', title: 'quokka there', snippet: '<mark>quokka</mark> there', parent_type: 'ticket', parent_id: 't-2' }),
+                        item({ type: 'comment', id: 'c-3', title: 'quokka doc', snippet: '<mark>quokka</mark> doc', parent_type: 'document', parent_id: 'd-1' }),
+                        item({ type: 'comment', id: 'c-4', title: 'quokka far', snippet: '<mark>quokka</mark> far', parent_type: 'ticket', parent_id: 't-elsewhere' }),
+                    ],
+                }),
+            ),
+        )
+        await user.type(box, 'quokka')
+        const comments = within(await dialog.findByRole('group', { name: 'Comments' }))
+        expect(await comments.findByRole('option', { name: /quokka here/ })).toHaveTextContent('Comment on ticket: Write the outbox')
+        expect(comments.getByRole('option', { name: /quokka there/ })).toHaveTextContent('Comment on ticket: Other work')
+        expect(comments.getByRole('option', { name: /quokka doc/ })).toHaveTextContent('Comment on document: Design notes')
+        // Not on this device: said plainly, not guessed.
+        expect(comments.getByRole('option', { name: /quokka far/ })).toHaveTextContent('Comment on a ticket')
     })
 
     it('keeps the local results and says so when the server cannot be reached', async () => {
