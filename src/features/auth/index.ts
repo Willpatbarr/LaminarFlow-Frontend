@@ -5,6 +5,7 @@ export {
     register,
     logout,
     onLogout,
+    onSignedInElsewhereAsOther,
     markExpired,
     loggedOutElsewhere,
     wasExplicitLogout,

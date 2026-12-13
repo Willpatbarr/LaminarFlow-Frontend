@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@solidjs/testing-library'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { refresh, session, watchExpiredSession } from '@/features/auth'
+import { refresh, session, watchExpiredSession, watchLogoutElsewhere } from '@/features/auth'
 import { connectSyncToSession, sync, wipeLocalData } from '@/sync'
 import { listRoutes, ME, page, TEAM, ticket } from '@/sync/testing/harness'
 import { bodyOf, ok, problem, stubFetch } from '@/testing/fetch'
@@ -410,3 +410,75 @@ describe('arriving without a session', () => {
   })
 })
 
+
+describe('another tab signs in as someone else (LMFO-88)', () => {
+  const signedInElsewhereAs = (accountId: string) =>
+    window.dispatchEvent(
+      new StorageEvent('storage', { key: 'lf:signed-in', newValue: JSON.stringify({ account_id: accountId, at: Date.now() }) }),
+    )
+
+  it('stops syncing and reloads, and an edit in progress never goes out under the new account', async () => {
+    const { state, routes } = server()
+    await openApp('/tickets/t-1', routes)
+    const reload = vi.fn()
+    const stopWatching = watchLogoutElsewhere(reload)
+    try {
+      // Typing, not yet saved: the autosave is waiting out its quiet time.
+      const user = userEvent.setup()
+      const field = await screen.findByLabelText('Title')
+      await user.clear(field)
+      await user.type(field, 'Typed as Ada')
+
+      // The cookie is now Grace's.
+      state.account = OTHER_BODY
+      signedInElsewhereAs('acc-2')
+
+      await waitFor(() => expect(reload).toHaveBeenCalledOnce())
+      expect(sync.active).toBe(false)
+      // Past the autosave's quiet time: nothing was sent.
+      await new Promise((resolve) => setTimeout(resolve, 1000))
+      expect(state.puts).toEqual([])
+      expect(session.me?.account_id).toBe(ME_BODY.account_id)
+    } finally {
+      stopWatching()
+    }
+  })
+
+  it('leaves the page alone when it is the same account', async () => {
+    const { state, routes } = server()
+    await openApp('/tickets/t-1', routes)
+    const reload = vi.fn()
+    const stopWatching = watchLogoutElsewhere(reload)
+    try {
+      signedInElsewhereAs(ME_BODY.account_id)
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      expect(reload).not.toHaveBeenCalled()
+      expect(sync.active).toBe(true)
+      expect(state.puts).toEqual([])
+    } finally {
+      stopWatching()
+    }
+  })
+
+  it('clears the signed-out banner at once when the same account signs in elsewhere, and sends what waited', async () => {
+    const { state, routes } = server()
+    await openApp('/tickets/t-1', routes)
+    const reload = vi.fn()
+    const stopWatching = watchLogoutElsewhere(reload)
+    try {
+      state.signedIn = false
+      await expire()
+      await screen.findByText(/You've been signed out/)
+
+      state.signedIn = true
+      signedInElsewhereAs(ME_BODY.account_id)
+
+      await waitFor(() => expect(screen.queryByText(/You've been signed out/)).not.toBeInTheDocument())
+      await waitFor(() => expect(state.puts).toHaveLength(2))
+      expect(state.puts[1].title).toBe('Edited while signed out')
+      expect(reload).not.toHaveBeenCalled()
+    } finally {
+      stopWatching()
+    }
+  })
+})

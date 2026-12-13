@@ -12,11 +12,15 @@ import {
     logout,
     markExpired,
     onLogout,
+    onSignedInElsewhereAsOther,
     refresh,
     register,
     session,
+    SIGNED_IN_KEY,
+    signedInElsewhere,
     wasExplicitLogout,
 } from './session'
+import { watchLogoutElsewhere } from './expiryWatch'
 
 const me = {
     account_id: 'acc-1',
@@ -329,5 +333,110 @@ describe('an explicit logout is not an expiry (LAM-205)', () => {
         markExpired()
         flush()
         expect(session.expired).toBe(true)
+    })
+})
+
+describe('a sign-in in another tab (LMFO-88)', () => {
+    const marker = (accountId: string) => JSON.stringify({ account_id: accountId, at: Date.now() })
+
+    async function signedInAs(who: typeof me) {
+        stubFetch({ 'GET /api/v1/auth/me': () => ok(who) })
+        await refresh()
+    }
+
+    it('signing in tells other tabs who, and when', async () => {
+        await signedInAs(me)
+        const value = JSON.parse(localStorage.getItem(SIGNED_IN_KEY)!)
+        expect(value.account_id).toBe('acc-1')
+        expect(typeof value.at).toBe('number')
+    })
+
+    it('a different account stops the work first, then reloads the page', async () => {
+        await signedInAs(me)
+        const order: string[] = []
+        const off = onSignedInElsewhereAsOther(async () => {
+            await Promise.resolve()
+            order.push('stopped')
+        })
+        try {
+            await signedInElsewhere(marker('acc-2'), () => order.push('reloaded'))
+        } finally {
+            off()
+        }
+        expect(order).toEqual(['stopped', 'reloaded'])
+    })
+
+    it('reloads from the storage event, even while the banner is up', async () => {
+        await signedInAs(me)
+        markExpired()
+        flush()
+        const reload = vi.fn()
+        const stop = watchLogoutElsewhere(reload)
+        try {
+            window.dispatchEvent(new StorageEvent('storage', { key: SIGNED_IN_KEY, newValue: marker('acc-2') }))
+            await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce())
+        } finally {
+            stop()
+        }
+    })
+
+    it('the same account clears the signed-out banner at once, without a reload', async () => {
+        await signedInAs(me)
+        markExpired()
+        flush()
+        const reload = vi.fn()
+
+        await signedInElsewhere(marker('acc-1'), reload)
+
+        expect(session.expired).toBe(false)
+        expect(session.me?.account_id).toBe('acc-1')
+        expect(reload).not.toHaveBeenCalled()
+    })
+
+    it('the same account and nothing wrong: nothing happens', async () => {
+        await signedInAs(me)
+        const fetchMock = stubFetch({})
+        const reload = vi.fn()
+
+        await signedInElsewhere(marker('acc-1'), reload)
+
+        expect(fetchMock).not.toHaveBeenCalled()
+        expect(reload).not.toHaveBeenCalled()
+        expect(session.status).toBe('authenticated')
+    })
+
+    it('a tab that was logged out follows the sign-in', async () => {
+        await signedInAs(me)
+        stubFetch({ 'POST /api/v1/auth/logout': () => new Response(null, { status: 204 }) })
+        await logout()
+        stubFetch({ 'GET /api/v1/auth/me': () => ok(me) })
+        const reload = vi.fn()
+
+        await signedInElsewhere(marker('acc-1'), reload)
+
+        expect(session.status).toBe('authenticated')
+        expect(wasExplicitLogout()).toBe(false)
+        expect(reload).not.toHaveBeenCalled()
+    })
+
+    it('ignores a value it cannot read', async () => {
+        await signedInAs(me)
+        const reload = vi.fn()
+        await signedInElsewhere('not json', reload)
+        await signedInElsewhere(null, reload)
+        expect(reload).not.toHaveBeenCalled()
+    })
+
+    it('a page restored from Back/forward checks who is signed in now', async () => {
+        await signedInAs(me)
+        localStorage.setItem(SIGNED_IN_KEY, marker('acc-2'))
+        const reload = vi.fn()
+        const stop = watchLogoutElsewhere(reload)
+        try {
+            window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
+            await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce())
+        } finally {
+            stop()
+        }
     })
 })

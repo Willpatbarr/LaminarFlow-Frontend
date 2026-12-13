@@ -65,4 +65,9 @@ export class FakeWebSocket implements SocketLike {
         this.onerror?.(new Event('error'))
         this.onclose?.(new CloseEvent('close', { code: 1006 }))
     }
+
+    /** The server closed it with a close frame. */
+    closeWith(code: number, reason = '') {
+        this.onclose?.(new CloseEvent('close', { code, reason }))
+    }
 }

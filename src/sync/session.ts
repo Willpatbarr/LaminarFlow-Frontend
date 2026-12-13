@@ -1,6 +1,6 @@
 import { createEffect, createRoot, untrack } from 'solid-js'
 
-import { markExpired, onLogout, session } from '@/features/auth'
+import { markExpired, onLogout, onSignedInElsewhereAsOther, session } from '@/features/auth'
 
 import { onUnauthorized, resumeFor, startSync, stopSync, sync, wipeLocalData } from './store'
 
@@ -15,6 +15,7 @@ import { onUnauthorized, resumeFor, startSync, stopSync, sync, wipeLocalData } f
 │      logout()                                →  stop, then empty the database
 │      a send gets 401                         →  session.expired (banner), engine paused
 │      signed in again as acc-1                →  resume;  as acc-2  →  acc-1's data emptied, fresh start
+│      another tab signed in as acc-2          →  stop, then the page reloads as acc-2
 */
 // A 401 from a send or a list is the other way a session ends, and the one the
 // user is in the middle of: the engine parks itself (`sync.paused`) and this
@@ -66,10 +67,16 @@ export function connectSyncToSession(): () => void {
     })
     const offLogout = onLogout(() => wipeLocalData())
     const offUnauthorized = onUnauthorized(markExpired)
+    // Another tab signed in as someone else and this page is about to reload
+    // (LMFO-88). Stopped, not wiped: the database is the new account's now,
+    // and whatever this page had not sent is the old account's, which must not
+    // go out under the new cookie.
+    const offSwitch = onSignedInElsewhereAsOther(() => stopSync())
 
     return () => {
         dispose()
         offLogout()
         offUnauthorized()
+        offSwitch()
     }
 }

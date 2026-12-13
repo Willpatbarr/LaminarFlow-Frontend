@@ -1,4 +1,4 @@
-import { loggedOutElsewhere, recheckExpired } from './session'
+import { loggedOutElsewhere, recheckExpired, SIGNED_IN_KEY, signedInElsewhere, signedInMarker } from './session'
 
 /*
 ┌─ auth ──────────────────────────────────────────
@@ -47,16 +47,23 @@ export function watchExpiredSession(triggers: Triggers = browserTriggers): () =>
     }
 }
 
-/** Starts listening for a logout this page did not see: Back/forward restoring
- *  a page from the browser's cache (`pageshow` with `persisted`), and another
- *  tab logging out (`storage`). Either way a page that still believes it is
- *  signed in drops to anonymous, so the guard redirects instead of showing the
- *  shell and, later, an "expired" banner. Returns the function that stops. */
-export function watchLogoutElsewhere(): () => void {
+/** Starts listening for a logout or a sign-in this page did not see: Back/forward
+ *  restoring a page from the browser's cache (`pageshow` with `persisted`), and
+ *  another tab logging out or signing in (`storage`). A logout drops a page that
+ *  still believes it is signed in to anonymous, so the guard redirects instead
+ *  of showing the shell and, later, an "expired" banner. A sign-in as someone
+ *  else reloads the page; as the same account it clears a stale banner
+ *  (LMFO-88). `reload` is for tests. Returns the function that stops. */
+export function watchLogoutElsewhere(reload?: () => void): () => void {
     const onShow = (event: PageTransitionEvent) => {
-        if (event.persisted) loggedOutElsewhere()
+        if (!event.persisted) return
+        loggedOutElsewhere()
+        void signedInElsewhere(signedInMarker(), reload)
     }
-    const onStorage = () => loggedOutElsewhere()
+    const onStorage = (event: StorageEvent) => {
+        loggedOutElsewhere()
+        if (event.key === SIGNED_IN_KEY) void signedInElsewhere(event.newValue, reload)
+    }
     window.addEventListener('pageshow', onShow)
     window.addEventListener('storage', onStorage)
     return () => {

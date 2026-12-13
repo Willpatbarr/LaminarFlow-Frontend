@@ -397,6 +397,11 @@ export function startSync(accountId: string, options: StartOptions = {}): Promis
                 })
                 flush()
             },
+            // The feed was closed because the session ended (4401): the same
+            // news as a 401 on a direct call, so the banner asks for a sign-in.
+            onSignedOut: () => {
+                for (const listener of unauthorizedListeners) listener()
+            },
         })
         const started: Running = { accountId, db, engine, socket, api, off: () => {} }
         started.off = engine.subscribe((change) => {
@@ -1005,8 +1010,11 @@ export async function resume(): Promise<void> {
  *  call without knowing whether the account changed. */
 export function resumeFor(accountId: string): Promise<void> {
     return inOrder(async () => {
-        if (current?.accountId !== accountId) return
-        await current.engine.resume()
+        const running = current
+        if (running?.accountId !== accountId) return
+        await running.engine.resume()
+        // A feed closed with 4401 waits for exactly this.
+        running.socket.release()
         await caughtUp()
     })
 }
