@@ -904,12 +904,15 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
                     // changed is no conflict: the edit goes again on top of it,
                     // on their version, and nothing is shown. Only a field both
                     // changed needs a person (and only that field is shown).
+                    // Only for a refusal a newer version explains: one at the very
+                    // version that was sent would be refused again for ever.
                     if (
                         entry.kind === 'update' &&
                         entry.was &&
                         rules.clash &&
                         rules.merge &&
-                        !rules.conflictIsArchive(outcome.conflict)
+                        !rules.conflictIsArchive(outcome.conflict) &&
+                        (sent.base_version === null || outcome.conflict.current.version > sent.base_version)
                     ) {
                         const { current } = outcome.conflict
                         const clashing = rules.clash(current, entry.was)
@@ -920,9 +923,16 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
                         if (clashing.length > 0) {
                             return park({ state: 'conflict', conflict: outcome.conflict, error: null, payload, clashing } as Partial<OutboxEntry>)
                         }
-                        const { was: _was, clashing: _clashing, ...rest } = entry
+                        // `was` is kept (as of their copy, which the edit now starts
+                        // from), so a second refusal (another write by them, or this
+                        // same answer reaching another tab that sent the entry too)
+                        // is merged again rather than parked whole against the
+                        // user's own words (LFW-120).
+                        const was = rules.rebaseWas ? rules.rebaseWas(entry.was, current) : entry.was
+                        const { clashing: _clashing, ...rest } = entry
                         await tx.outbox.put({
                             ...rest,
+                            was,
                             payload,
                             base_version: current.version,
                             state: 'pending',

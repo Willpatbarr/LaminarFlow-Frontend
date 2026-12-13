@@ -72,6 +72,10 @@ export type EntityRules<N extends EntityName> = {
     /** `mine` (an edit's fields) with everything `was` does not name taken from
      *  the server's `current` copy: what the edit becomes on top of their change. */
     merge?(mine: Fields<N>, current: Row<N>, was: Record<string, unknown>): Fields<N>
+    /** Optional, with `merge`: an edit's `was` once it has been merged on top of
+     *  `current` and goes again. Default: unchanged, which is right where `clash`
+     *  found every field of `was` equal to theirs (LFW-120). */
+    rebaseWas?(was: Record<string, unknown>, current: Row<N>): Record<string, unknown>
     /** Optional, with `clash`: `mine` (an edit's fields) with `fields` taken from
      *  the server's `current` copy, for "keep theirs" on only the fields that
      *  collided. Without it, keeping theirs drops the whole edit. */
@@ -139,6 +143,7 @@ export type LooseRules = {
     yieldTo?(mine: any, current: any, fields: string[]): any
     startOf?(field: string, patched: unknown, given: unknown, acked: unknown, before: unknown): unknown
     foldWas?(earlier: Record<string, unknown>, later: Record<string, unknown>): Record<string, unknown>
+    rebaseWas?(was: Record<string, unknown>, current: any): Record<string, unknown>
     conflictIsArchive(conflict: any): boolean
     conflictIsBy(conflict: any, accountId: string): boolean
 }
