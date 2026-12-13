@@ -21,6 +21,7 @@ import { SkeletonBox, SkeletonLine } from '@/components/ui/Skeleton'
 import {
     archiveOnHold,
     discard,
+    keepTheirs as keepTheirsOf,
     epicsForProject,
         milestonesForProject,
     sprintsForProject,
@@ -376,6 +377,19 @@ function TicketEditor(props: TicketEditorProps) {
     const milestoneOptions = () =>
         pickerOptions(milestonesForProject(project()), props.ticket.milestone_id ? [props.ticket.milestone_id] : [], 'Unknown milestone')
     const sprintOptions = () => pickerOptions(sprintsForProject(project()), props.ticket.sprint_ids.slice(0, 1), 'Unknown sprint')
+    // A ticket can be in several sprints (added from more than one sprint page).
+    // The picker shows and changes the first; the others are named under it and
+    // kept when it changes (LKIT-55).
+    function withFirstSprint(value: string): string[] {
+        const rest = props.ticket.sprint_ids.slice(1).filter((sprintId) => sprintId !== value)
+        return value ? [value, ...rest] : rest
+    }
+    const otherSprints = () => {
+        const others = props.ticket.sprint_ids.slice(1)
+        if (others.length === 0) return undefined
+        const names = others.map((sprintId) => sprintsForProject(project()).find((sprint) => sprint.id === sprintId)?.name ?? 'Unknown sprint')
+        return `Also in ${names.length < 2 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`}`
+    }
     const teamId = () => sync.projects.find((candidate) => candidate.id === project())?.team_id ?? ''
     // Two boxes ticked in quick succession must both count: the second is
     // worked out from the first even though the store has not shown it yet.
@@ -441,7 +455,7 @@ function TicketEditor(props: TicketEditorProps) {
     async function keepTheirs() {
         const found = conflicted()
         if (!found) return
-        await discard(found.entryId)
+        const { kept } = await keepTheirsOf(found.entryId)
         if (found.conflict.code === 'ticket_archived') {
             // The ticket is gone for good, and so is this form.
             props.announce(
@@ -449,7 +463,11 @@ function TicketEditor(props: TicketEditorProps) {
                 { focus: true },
             )
         } else {
-            props.announce('Kept their version. Your change was discarded.')
+            props.announce(
+                kept
+                    ? 'Kept their version where you both changed it. Your other changes are being saved.'
+                    : 'Kept their version. Your change was discarded.',
+            )
             focusTitle()
         }
     }
@@ -687,7 +705,8 @@ function TicketEditor(props: TicketEditorProps) {
                         options={sprintOptions()}
                         disabled={locked()}
                         create={{ label: 'Create new sprint…', onCreate: () => setMakingParent('sprint') }}
-                        onChange={(value) => void updateTicket(id(), { sprint_ids: value ? [value] : [] })}
+                        note={otherSprints()}
+                        onChange={(value) => void updateTicket(id(), { sprint_ids: withFirstSprint(value) })}
                     />
                     <PropertyPicker
                         label="Milestone"
@@ -733,9 +752,9 @@ function TicketEditor(props: TicketEditorProps) {
                                 onCreated={(row) => {
                                     if (kind() === 'epic') void updateTicket(id(), { epic_id: row.id })
                                     else if (kind() === 'milestone') void updateTicket(id(), { milestone_id: row.id })
-                                    // The Sprint picker holds one value, so the new sprint replaces it:
+                                    // The Sprint picker shows one value, so the new sprint replaces that one:
                                     // appending would leave the picker showing the old sprint.
-                                    else void updateTicket(id(), { sprint_ids: [row.id] })
+                                    else void updateTicket(id(), { sprint_ids: withFirstSprint(row.id) })
                                 }}
                                 onClose={() => setMakingParent(null)}
                             />

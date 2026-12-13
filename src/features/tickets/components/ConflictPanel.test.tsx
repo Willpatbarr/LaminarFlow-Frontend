@@ -275,6 +275,30 @@ describe('the actions', () => {
         expect(onKeepTheirs).toHaveBeenCalledOnce()
     })
 
+    it('says which of my other changes keeping theirs still saves (LFW-84)', async () => {
+        show({
+            mine: { ...MINE, title: 'My title', description: 'My words, edited', label_ids: ['l-ui'] },
+            conflict: conflict({ current: current({ title: 'Their title' }) }),
+            only: ['title'],
+        })
+        expect(screen.getByText(/Keep theirs still saves your other changes \(description, labels\)/)).toBeInTheDocument()
+
+        await userEvent.setup().click(screen.getByRole('button', { name: 'Keep theirs' }))
+        expect(screen.getByRole('dialog')).toHaveTextContent(
+            'Your title is not kept. Your other changes (description, labels) are kept.',
+        )
+    })
+
+    it('names labels, epic and milestone too when the whole change is set aside', async () => {
+        const { onKeepTheirs } = show({
+            mine: { ...MINE, label_ids: ['l-ui'], epic_id: 'e-1' },
+            conflict: conflict({ current: current({ status_id: 's-done' }) }),
+        })
+        await userEvent.setup().click(screen.getByRole('button', { name: 'Keep theirs' }))
+        expect(screen.getByRole('dialog')).toHaveTextContent('Your labels and epic are not kept.')
+        expect(onKeepTheirs).not.toHaveBeenCalled()
+    })
+
     it('asks first before discarding an edit to an archived ticket, using the same words', async () => {
         const { onKeepTheirs } = show({
             conflict: conflict({ code: 'ticket_archived', current: current({ title: 'Theirs' }) }),

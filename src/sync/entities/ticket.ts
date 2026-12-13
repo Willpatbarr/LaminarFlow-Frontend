@@ -81,6 +81,20 @@ function sameFields(a: TicketFields, b: TicketFields): boolean {
 const CONTESTED = ['title', 'description', 'status_id', 'assignee_id'] as const
 const isContested = (key: string) => (CONTESTED as readonly string[]).includes(key)
 
+// The fields the server holds on a ticket (sprints are kept apart, see above).
+const SERVER_FIELDS = [...CONTESTED, 'epic_id', 'milestone_id', 'label_ids'] as const
+
+/** `theirs` with what changed from `was` to `mine` applied on top: ids added
+ *  since `was` join, ids dropped since `was` leave, the rest is theirs. */
+export function rebaseIds(was: unknown, mine: string[] | undefined, theirs: string[] | undefined): string[] {
+    const before = Array.isArray(was) ? (was as string[]) : []
+    const now = mine ?? []
+    const added = now.filter((id) => !before.includes(id))
+    const removed = before.filter((id) => !now.includes(id))
+    const kept = (theirs ?? []).filter((id) => !removed.includes(id))
+    return [...kept, ...added.filter((id) => !kept.includes(id))]
+}
+
 const codec: Codec<Ticket, TicketConflict> = {
     row: toTicket,
     conflict(body: Partial<components['schemas']['TicketConflict']>) {
@@ -254,9 +268,23 @@ export const ticketEntity: Entity<'ticket'> = {
                 (key) => isContested(key) && was[key] !== fieldsOf(current)[key as (typeof CONTESTED)[number]],
             ),
         merge: (mine, current, was) => {
-            const keep = Object.keys(was)
             const theirs = fieldsOf(current)
-            return { ...mine, ...Object.fromEntries(CONTESTED.filter((key) => !keep.includes(key)).map((key) => [key, theirs[key]])) }
+            const merged: TicketFields = { ...mine }
+            // A field this edit did not touch is theirs: the payload holds the whole
+            // ticket as it was when the edit was queued, and sending that stale copy
+            // undid labels, an epic or a milestone someone set meanwhile (LFW-118).
+            // Sprints are not on the server's copy, so they stay as this device knows them.
+            for (const key of SERVER_FIELDS) {
+                if (!(key in was)) (merged as Record<string, unknown>)[key] = theirs[key]
+            }
+            // Labels the edit did change go on as what it added and removed, on top of
+            // their set, so a label change crossing another one keeps both (LFW-115).
+            if ('label_ids' in was) merged.label_ids = rebaseIds(was.label_ids, mine.label_ids, theirs.label_ids)
+            return merged
+        },
+        yieldTo: (mine, current, fields) => {
+            const theirs = fieldsOf(current)
+            return { ...mine, ...Object.fromEntries(SERVER_FIELDS.filter((key) => fields.includes(key)).map((key) => [key, theirs[key]])) }
         },
         conflictIsArchive: (conflict) => conflict.code === 'ticket_archived',
         conflictIsBy: (conflict, accountId) => conflict.changed_by?.account_id === accountId,
