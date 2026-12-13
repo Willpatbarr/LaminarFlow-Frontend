@@ -282,6 +282,13 @@ export const ticketEntity: Entity<'ticket'> = {
             if ('label_ids' in was) merged.label_ids = rebaseIds(was.label_ids, mine.label_ids, theirs.label_ids)
             return merged
         },
+        // Merged, the edit starts from their copy. Their labels, epic and milestone
+        // are not compared by `clash`, and the labels it changes go on as adds and
+        // removes from what `was` holds, so `was` must now hold theirs (LFW-120).
+        rebaseWas: (was, current) => {
+            const theirs = fieldsOf(current) as Record<string, unknown>
+            return Object.fromEntries(Object.keys(was).map((key) => [key, key in theirs ? theirs[key] : was[key]]))
+        },
         yieldTo: (mine, current, fields) => {
             const theirs = fieldsOf(current)
             return { ...mine, ...Object.fromEntries(SERVER_FIELDS.filter((key) => fields.includes(key)).map((key) => [key, theirs[key]])) }

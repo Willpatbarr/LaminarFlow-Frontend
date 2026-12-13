@@ -447,7 +447,10 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
     // An edit that began on `from` and is saved after our own save was answered
     // started from our own write, not from someone else's.
     // `sent` is what that write held, which is what the fields were afterwards.
-    const moved = new Map<string, Map<number, { to: number; sent: Record<string, unknown> }>>()
+    // `only`, when set, is the fields the hop speaks for: the stretch also holds
+    // someone else's change to the others.
+    type Hop = { to: number; sent: Record<string, unknown>; only?: string[] }
+    const moved = new Map<string, Map<number, Hop>>()
 
     // Temporary id -> real id, for every create this run has had answered. A
     // caller names a row by the id it last saw, and the write it asks for may
@@ -482,10 +485,13 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
     // a live update from someone else may have moved on. The edit keeps `began`
     // (so the server refuses it if the row changed since) unless that version is
     // only behind because of this client's own saved writes, or unknown.
+    // `keys` are the fields the edit changes: a hop that speaks only for some
+    // fields is followed only by an edit to those.
     function editBase(
         id: string,
         began: number | null,
         now: number | null,
+        keys: string[],
     ): { base: number | null; sent?: Record<string, unknown> } {
         if (began === null || began < 1 || now === null) return { base: now }
         let version = began
@@ -493,10 +499,20 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
         const path = moved.get(id)
         for (let hops = 0; path?.has(version) && hops < 1000; hops++) {
             const hop = path.get(version)!
+            if (hop.only && keys.some((key) => !hop.only!.includes(key))) break
             version = hop.to
             sent = hop.sent
         }
         return { base: Math.min(version, now), sent }
+    }
+
+    // What an edit queued ahead sends for the fields it changes itself. Only for
+    // an entity whose refusals are merged field by field (`clash`), the one
+    // place `was` decides whose a field is.
+    function ownFields(entry: OutboxEntry): Record<string, unknown> | undefined {
+        if (entry.kind !== 'update' || !entry.was || !rulesFor(entry.entity).clash) return undefined
+        const payload = entry.payload as Record<string, unknown>
+        return Object.fromEntries(Object.keys(entry.was).map((key) => [key, payload[key]]))
     }
 
     // Whether a new edit may be folded into `entry` instead of queued behind
@@ -601,7 +617,7 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
                 } as OutboxEntry)
             } else {
                 const server = await copies.get(id)
-                const from = editBase(id, options.base ?? null, server?.version ?? null)
+                const from = editBase(id, options.base ?? null, server?.version ?? null, Object.keys(patch))
                 await tx.outbox.add({
                     kind: 'update',
                     entity,
@@ -610,7 +626,11 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
                     // Behind another entry there is no version to name yet:
                     // that entry's answer fills it in (`adopt`).
                     base_version: last ? null : from.base,
-                    was: wasOf(last ? undefined : from.sent),
+                    // Behind the user's own edit, the fields that edit changes start
+                    // from what it sends, not from what the field showed when the
+                    // typing began: a refusal of this one must not count the user's
+                    // own earlier save as someone else's (LFW-116).
+                    was: wasOf(last ? ownFields(last) : from.sent),
                     ...blank(),
                 } as never)
             }
@@ -727,8 +747,14 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
         const { rows, server: copies } = tables(tx, entry.entity)
         await tx.outbox.delete(entry.id)
         if (entry.kind === 'update' && entry.base_version !== null && server.version > entry.base_version) {
-            const path = moved.get(server.id) ?? new Map<number, { to: number; sent: Record<string, unknown> }>()
+            const path = moved.get(server.id) ?? new Map<number, Hop>()
             path.set(entry.base_version, { to: server.version, sent: entry.payload as Record<string, unknown> })
+            // An edit merged on top of someone else's change also moved the row
+            // from the version it was first sent on, but only for the fields it
+            // changed: the rest of that stretch is theirs (LFW-116).
+            if (entry.began !== undefined && entry.was && !path.has(entry.began)) {
+                path.set(entry.began, { to: server.version, sent: entry.payload as Record<string, unknown>, only: Object.keys(entry.was) })
+            }
             moved.set(server.id, path)
         }
         for (const later of await tx.outbox.forEntity(from)) {
@@ -904,12 +930,15 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
                     // changed is no conflict: the edit goes again on top of it,
                     // on their version, and nothing is shown. Only a field both
                     // changed needs a person (and only that field is shown).
+                    // Only for a refusal a newer version explains: one at the very
+                    // version that was sent would be refused again for ever.
                     if (
                         entry.kind === 'update' &&
                         entry.was &&
                         rules.clash &&
                         rules.merge &&
-                        !rules.conflictIsArchive(outcome.conflict)
+                        !rules.conflictIsArchive(outcome.conflict) &&
+                        (sent.base_version === null || outcome.conflict.current.version > sent.base_version)
                     ) {
                         const { current } = outcome.conflict
                         const clashing = rules.clash(current, entry.was)
@@ -920,9 +949,17 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
                         if (clashing.length > 0) {
                             return park({ state: 'conflict', conflict: outcome.conflict, error: null, payload, clashing } as Partial<OutboxEntry>)
                         }
-                        const { was: _was, clashing: _clashing, ...rest } = entry
+                        // `was` is kept (as of their copy, which the edit now starts
+                        // from), so a second refusal (another write by them, or this
+                        // same answer reaching another tab that sent the entry too)
+                        // is merged again rather than parked whole against the
+                        // user's own words (LFW-120).
+                        const was = rules.rebaseWas ? rules.rebaseWas(entry.was, current) : entry.was
+                        const { clashing: _clashing, ...rest } = entry
                         await tx.outbox.put({
                             ...rest,
+                            was,
+                            began: entry.began ?? entry.base_version ?? undefined,
                             payload,
                             base_version: current.version,
                             state: 'pending',
