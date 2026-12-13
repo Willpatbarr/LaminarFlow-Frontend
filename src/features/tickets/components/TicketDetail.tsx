@@ -21,6 +21,7 @@ import { SkeletonBox, SkeletonLine } from '@/components/ui/Skeleton'
 import {
     archiveOnHold,
     discard,
+    keepTheirs as keepTheirsOf,
     epicsForProject,
         milestonesForProject,
     sprintsForProject,
@@ -441,7 +442,7 @@ function TicketEditor(props: TicketEditorProps) {
     async function keepTheirs() {
         const found = conflicted()
         if (!found) return
-        await discard(found.entryId)
+        const { kept } = await keepTheirsOf(found.entryId)
         if (found.conflict.code === 'ticket_archived') {
             // The ticket is gone for good, and so is this form.
             props.announce(
@@ -449,7 +450,11 @@ function TicketEditor(props: TicketEditorProps) {
                 { focus: true },
             )
         } else {
-            props.announce('Kept their version. Your change was discarded.')
+            props.announce(
+                kept
+                    ? 'Kept their version where you both changed it. Your other changes are being saved.'
+                    : 'Kept their version. Your change was discarded.',
+            )
             focusTitle()
         }
     }

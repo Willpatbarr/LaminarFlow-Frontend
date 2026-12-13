@@ -97,15 +97,40 @@ export function ConflictPanel(props: ConflictPanelProps) {
         return found
     })
 
-    // Words only this side has would be gone for good: the title or the
-    // description. A different status or assignee is one click to put back.
-    const loses = createMemo(() => {
+    // Every field on which the two versions differ, by the name the person knows it by.
+    const differing = createMemo(() => {
         if (props.kind === 'archive') return []
-        const lost: string[] = []
-        if (shown('title') && props.mine.title !== theirs().title) lost.push('title')
-        if (shown('description') && props.mine.description !== theirs().description) lost.push('description')
-        return lost
+        const mine = props.mine
+        const other = theirs()
+        const sameSet = (a: string[] = [], b: string[] = []) => a.length === b.length && a.every((id) => b.includes(id))
+        const all: [string, string, boolean][] = [
+            ['title', 'title', mine.title !== other.title],
+            ['description', 'description', mine.description !== other.description],
+            ['status_id', 'status', mine.status_id !== other.status_id],
+            ['assignee_id', 'assignee', mine.assignee_id !== other.assignee_id],
+            ['label_ids', 'labels', !sameSet(mine.label_ids, other.label_ids)],
+            ['epic_id', 'epic', (mine.epic_id ?? null) !== (other.epic_id ?? null)],
+            ['milestone_id', 'milestone', (mine.milestone_id ?? null) !== (other.milestone_id ?? null)],
+        ]
+        return all.filter(([, , differs]) => differs).map(([field, name]) => ({ field, name }))
     })
+
+    // With `only`, "Keep theirs" sets aside just those fields; the user's other
+    // changes are sent on top of their version (LFW-84). Without it the whole
+    // change goes.
+    const kept = createMemo(() => (props.only && !archived() ? differing().filter((d) => !props.only!.includes(d.field)).map((d) => d.name) : []))
+
+    // What "Keep theirs" sets aside. It asks first when words only this side has
+    // would be gone for good (the title or the description), or labels, an epic
+    // or a milestone that the panel does not show side by side.
+    const loses = createMemo(() => {
+        const words = ['title', 'description']
+        const unlisted = props.only ? [] : ['labels', 'epic', 'milestone']
+        return differing()
+            .filter((d) => (words.includes(d.name) && shown(d.field)) || unlisted.includes(d.name))
+            .map((d) => d.name)
+    })
+    const keptNote = () => (kept().length > 0 ? ` Your other changes (${kept().join(', ')}) are kept.` : '')
 
     async function run(action: () => Promise<unknown>) {
         setBusy(true)
@@ -171,6 +196,13 @@ export function ConflictPanel(props: ConflictPanelProps) {
                 <p class="t-meta">Your version and theirs read the same.</p>
             </Show>
 
+            <Show when={kept().length > 0}>
+                <p class="t-meta">
+                    Only what you both changed is in question. Keep theirs still saves your other
+                    changes ({kept().join(', ')}).
+                </p>
+            </Show>
+
             <p class="t-meta">
                 Editing is paused until you decide, so nothing more is added to a version that
                 may be set aside.
@@ -218,7 +250,7 @@ export function ConflictPanel(props: ConflictPanelProps) {
             <Show when={confirming()}>
                 <Modal
                     title="Set your version aside?"
-                    consequence={`Your ${loses().join(' and ')} ${loses().length > 1 ? 'are' : 'is'} not kept. To keep ${loses().length > 1 ? 'them' : 'it'}, choose “Keep mine as a new ticket” instead.`}
+                    consequence={`Your ${list(loses())} ${loses().length > 1 || loses()[0] === 'labels' ? 'are' : 'is'} not kept.${keptNote()} To keep ${loses().length > 1 || loses()[0] === 'labels' ? 'them' : 'it'}, choose “Keep mine as a new ticket” instead.`}
                     confirm={keepTheirsLabel()}
                     onConfirm={() => {
                         setConfirming(false)
@@ -229,6 +261,11 @@ export function ConflictPanel(props: ConflictPanelProps) {
             </Show>
         </section>
     )
+}
+
+/** "a", "a and b", "a, b and c". */
+function list(names: string[]): string {
+    return names.length < 2 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
 }
 
 type SideProps = { label: string; value: string }

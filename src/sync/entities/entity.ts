@@ -72,6 +72,10 @@ export type EntityRules<N extends EntityName> = {
     /** `mine` (an edit's fields) with everything `was` does not name taken from
      *  the server's `current` copy: what the edit becomes on top of their change. */
     merge?(mine: Fields<N>, current: Row<N>, was: Record<string, unknown>): Fields<N>
+    /** Optional, with `clash`: `mine` (an edit's fields) with `fields` taken from
+     *  the server's `current` copy, for "keep theirs" on only the fields that
+     *  collided. Without it, keeping theirs drops the whole edit. */
+    yieldTo?(mine: Fields<N>, current: Row<N>, fields: string[]): Fields<N>
     /** Optional, for a field made of parts (a document's body): what the part(s)
      *  of `field` this edit changes held when it began. `given` is the autosave's
      *  start value, `acked` what our own acked write left there, `before` the
@@ -132,6 +136,7 @@ export type LooseRules = {
     carry?(incoming: any, known: any): any
     clash?(current: any, was: Record<string, unknown>): string[]
     merge?(mine: any, current: any, was: Record<string, unknown>): any
+    yieldTo?(mine: any, current: any, fields: string[]): any
     startOf?(field: string, patched: unknown, given: unknown, acked: unknown, before: unknown): unknown
     foldWas?(earlier: Record<string, unknown>, later: Record<string, unknown>): Record<string, unknown>
     conflictIsArchive(conflict: any): boolean

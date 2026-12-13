@@ -94,7 +94,7 @@ import type {
 ║      documentById, documentSyncState, documentHead, createDocument, updateDocument,
 ║      archiveDocument, unarchiveDocument           the same, for documents (LAM-125)
 ║      foldersForProject, folderById, folderHead, createFolder, updateFolder, deleteFolder   document folders
-║      retry, discard, keepAsNew, resume, rehydrate   for the error and conflict screens
+║      retry, discard, keepTheirs, keepAsNew, resume, rehydrate   for the error and conflict screens
 ║      resumeFor, retryNow                         after a re-login (same account only); skip the backoff
 ║      ticketHead, archiveOnHold, unsyncedCount    a ticket's queue head; whether its archive is parked; how many changes are unsent
 ║      createTeam, createProject                   first-run setup; online only
@@ -988,6 +988,15 @@ export async function discard(entryId: number): Promise<boolean> {
     const found = await running().engine.discard(entryId)
     await caughtUp()
     return found
+}
+
+/** "Keep theirs" on a conflicted edit: only the fields that collided go back to
+ *  the server's; the rest of the edit is sent again (LFW-84). `kept` says
+ *  whether anything of the edit was kept. */
+export async function keepTheirs(entryId: number): Promise<{ found: boolean; kept: boolean }> {
+    const result = await running().engine.keepTheirs(entryId)
+    await caughtUp()
+    return result
 }
 
 /** Resolves a conflicted edit by keeping the user's version as a new ticket in

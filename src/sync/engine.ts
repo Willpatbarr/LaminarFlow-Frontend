@@ -243,6 +243,13 @@ export type SyncEngine = {
      *  was all built on top of it), and puts the local row back to the
      *  server's copy. False if there is no such entry or it is on the wire. */
     discard(entryId: number): Promise<boolean>
+    /** "Keep theirs" for a parked edit: the fields that collided take the
+     *  server's value and the rest of the edit (fields nobody else changed) is
+     *  sent again on their version. With nothing left to send, or when the
+     *  entry does not say which fields collided, it is `discard`. False if there
+     *  is no such entry or it is on the wire. Resolves `kept` true when part of
+     *  the edit was kept (LFW-84). */
+    keepTheirs(entryId: number): Promise<{ found: boolean; kept: boolean }>
     /** For a parked edit that lost to someone else's change: makes a new
      *  one of the same entity, filed in the same place, out of the user's version (the row as it
      *  stands, later edits queued behind the conflict included), then resolves
@@ -1520,6 +1527,62 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
         return found
     }
 
+    async function keepTheirs(entryId: number): Promise<{ found: boolean; kept: boolean }> {
+        if (!isRunning() || entryId === inFlight) return { found: false, kept: false }
+        const result = await db.write(async (tx) => {
+            const entry = await tx.outbox.get(entryId)
+            if (!entry || entryId === inFlight) return { found: false, kept: false }
+            const rules = rulesFor(entry.entity)
+            const partial =
+                entry.kind === 'update' &&
+                entry.state === 'conflict' &&
+                entry.conflict &&
+                !rules.conflictIsArchive(entry.conflict) &&
+                entry.clashing &&
+                rules.yieldTo
+            if (!partial) {
+                await dropFrom(tx, entry)
+                return { found: true, kept: false }
+            }
+            const { current } = entry.conflict!
+            const clashing = entry.clashing!
+            const known = await tables(tx, entry.entity).server.get(entry.entity_id)
+            const theirs = rules.fieldsOf(rules.carry && known ? rules.carry(current, known) : current)
+            const payload = rules.yieldTo!(entry.payload, current, clashing)
+            if (rules.sameFields(theirs, payload)) {
+                await dropFrom(tx, entry)
+                return { found: true, kept: false }
+            }
+            // The edits queued behind it were made before the collision was shown
+            // (the page is read-only while it is undecided): their copy of the
+            // collided fields is the same version being set aside.
+            for (const queued of await tx.outbox.forEntity(entry.entity_id)) {
+                if (queued.id <= entry.id || queued.kind !== 'update') continue
+                await tx.outbox.put({ ...queued, payload: rules.yieldTo!(queued.payload, current, clashing) } as OutboxEntry)
+            }
+            const was = entry.was ? Object.fromEntries(Object.entries(entry.was).filter(([key]) => !clashing.includes(key))) : undefined
+            await tx.outbox.put({
+                ...entry,
+                payload,
+                base_version: current.version,
+                was,
+                clashing: undefined,
+                state: 'pending',
+                attempts: 0,
+                error: null,
+                conflict: null,
+            } as OutboxEntry)
+            await rebuild(tx, entry.entity, entry.entity_id)
+            return { found: true, kept: true }
+        })
+        if (result.found) {
+            waits.delete(entryId)
+            notify()
+            kick()
+        }
+        return result
+    }
+
     async function keepAsNew(entryId: number): Promise<string | null> {
         if (!isRunning() || entryId === inFlight) return null
         const created = await db.write(async (tx) => {
@@ -1648,6 +1711,7 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
         unarchiveDocument: (document) => unarchive('document', document),
         retry,
         discard,
+        keepTheirs,
         keepAsNew,
         resume,
         retryNow,

@@ -344,6 +344,56 @@ describe('update', () => {
     })
 })
 
+// LFW-84. "Keep theirs" sets aside only the fields both sides changed.
+describe('keepTheirs', () => {
+    function collide(theirs: Ticket) {
+        const bodies: Record<string, unknown>[] = []
+        stubFetch({
+            ...listRoutes([ticket({ version: 3 })]),
+            'PUT /api/v1/tickets/t-1': async (request) => {
+                bodies.push(await bodyOf(request))
+                return bodies.length === 1
+                    ? conflictBody('ticket_conflict', theirs, 'acc-other')
+                    : ok({ ...theirs, ...bodies.at(-1), version: theirs.version + 1, updated_by: ME })
+            },
+        })
+        return bodies
+    }
+
+    it('sends the rest of the edit on their version, with their value for the collided field', async () => {
+        const bodies = collide(ticket({ title: 'Theirs', version: 5 }))
+        const { engine, db } = await startEngine()
+        await engine.updateTicket('t-1', { title: 'Mine', description: 'My words', label_ids: ['l-ui'] })
+        await engine.idle()
+        const [entry] = (await local(db)).outbox
+        expect(entry).toMatchObject({ state: 'conflict', clashing: ['title'] })
+
+        expect(await engine.keepTheirs(entry.id)).toEqual({ found: true, kept: true })
+        await engine.idle()
+
+        expect(bodies[1]).toMatchObject({ title: 'Theirs', description: 'My words', label_ids: ['l-ui'] })
+        expect(await local(db)).toMatchObject({
+            tickets: [{ title: 'Theirs', description: 'My words', label_ids: ['l-ui'], version: 6 }],
+            outbox: [],
+        })
+    })
+
+    it('is a discard when the collided field was all the edit changed', async () => {
+        const theirs = ticket({ title: 'Theirs', version: 5 })
+        const bodies = collide(theirs)
+        const { engine, db } = await startEngine()
+        await engine.updateTicket('t-1', { title: 'Mine' })
+        await engine.idle()
+        const [entry] = (await local(db)).outbox
+
+        expect(await engine.keepTheirs(entry.id)).toEqual({ found: true, kept: false })
+        await engine.idle()
+
+        expect(bodies).toHaveLength(1)
+        expect(await local(db)).toEqual({ tickets: [theirs], outbox: [] })
+    })
+})
+
 // LFW-118, LFW-115. A queued edit holds the whole ticket as it was when it was
 // queued. Replayed on top of someone else's change, it must carry only what this
 // edit changed: the rest is theirs, and labels go on as adds and removes.

@@ -282,6 +282,10 @@ export const ticketEntity: Entity<'ticket'> = {
             if ('label_ids' in was) merged.label_ids = rebaseIds(was.label_ids, mine.label_ids, theirs.label_ids)
             return merged
         },
+        yieldTo: (mine, current, fields) => {
+            const theirs = fieldsOf(current)
+            return { ...mine, ...Object.fromEntries(SERVER_FIELDS.filter((key) => fields.includes(key)).map((key) => [key, theirs[key]])) }
+        },
         conflictIsArchive: (conflict) => conflict.code === 'ticket_archived',
         conflictIsBy: (conflict, accountId) => conflict.changed_by?.account_id === accountId,
     },

@@ -163,6 +163,36 @@ describe('an edit that lost to someone else\'s', () => {
         await expectProperty('Status', 'To Do')
     })
 
+    it('keeps theirs only where both changed: my description and labels are still saved (LFW-84)', async () => {
+        const { puts } = await openConflicted([
+            () => conflictResponse('ticket_conflict', theirs({ description: 'Old words' })),
+            () => ok(ticket({ title: 'Theirs', description: 'Old words, and mine', label_ids: ['l-ui'], version: 6, updated_by: ME })),
+        ])
+        await screen.findByLabelText('Title')
+        await vi.waitFor(() => expect(sync.hydrated).toBe(true))
+        await updateTicket('t-1', { title: 'Mine', description: 'Old words, and mine', label_ids: ['l-ui'] })
+        const region = await panel()
+        const fields = within(within(region).getByRole('group', { name: 'What differs' }))
+        expect(fields.getAllByRole('heading').map((heading) => heading.textContent)).toEqual(['Title'])
+
+        const user = userEvent.setup()
+        await user.click(within(region).getByRole('button', { name: 'Keep theirs' }))
+        const dialog = screen.getByRole('dialog')
+        expect(dialog).toHaveTextContent('Your title is not kept. Your other changes (description, labels) are kept.')
+        await user.click(within(dialog).getByRole('button', { name: 'Keep theirs' }))
+
+        await waitFor(() => expect(puts).toHaveLength(2))
+        await waitFor(() => expect(sync.outbox).toEqual([]))
+        expect(puts[1]).toMatchObject({
+            ifMatch: '"5"',
+            body: { title: 'Theirs', description: 'Old words, and mine', label_ids: ['l-ui'] },
+        })
+        expect(screen.getByLabelText('Title')).toHaveValue('Theirs')
+        expect(
+            await main().findByText('Kept their version where you both changed it. Your other changes are being saved.'),
+        ).toBeInTheDocument()
+    })
+
     it('uses mine: resends on their version, then the page is editable again', async () => {
         const { puts } = await openConflicted([
             () => conflictResponse('ticket_conflict', theirs()),

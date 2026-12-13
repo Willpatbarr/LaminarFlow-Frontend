@@ -11,8 +11,8 @@ import { StatusPill } from '@/components/ui/StatusPill'
 import { TableRow } from '@/components/ui/Table'
 import {
     archiveOnHold,
-    discard,
     keepAsNew,
+    keepTheirs,
     retry,
     sync,
     ticketHead,
@@ -135,6 +135,7 @@ function LoadedTicketRow(props: LoadedRow) {
                   entryId: head.id,
                   kind: head.kind === 'archive' ? ('archive' as const) : ('update' as const),
                   conflict: head.conflict,
+                  clashing: head.clashing,
               }
             : null
     }
@@ -204,10 +205,11 @@ function LoadedTicketRow(props: LoadedRow) {
             <ConflictPanel
                 kind={found.kind}
                 conflict={found.conflict}
+                only={found.clashing}
                 mine={props.ticket}
                 statuses={props.statuses}
                 viewer={props.viewer}
-                onKeepTheirs={() => discard(found.entryId)}
+                onKeepTheirs={() => keepTheirs(found.entryId)}
                 onUseMine={() => retry(found.entryId)}
                 onKeepAsNew={() => keepAsNew(found.entryId)}
             />
