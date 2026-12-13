@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { problem, ok, stubFetch } from '@/testing/fetch'
 
-import { resume, startSync, stopSync, sync, ticketById, updateTicket } from './store'
+import { onUnauthorized, resume, resumeFor, startSync, stopSync, sync, ticketById, updateTicket } from './store'
 import { FakeWebSocket } from './testing/fakeSocket'
 import {
     deferred,
@@ -250,6 +250,37 @@ describe('when the session is gone', () => {
         expect(FakeWebSocket.instances).toHaveLength(2)
         FakeWebSocket.last.hello()
         expect(sync.connection).toBe('live')
+    })
+
+    // LFW-88: the server closes a signed-out session's feed with 4401. The
+    // socket holds (retrying would be refused), the banner is asked for, and
+    // signing in again is what opens it. Unpausing the engine is not enough.
+    it('holds the socket after a 4401 close and opens it again on signing in', async () => {
+        const { clock } = await open()
+        await settled(() => expect(sync.hydrated).toBe(true))
+        FakeWebSocket.last.hello()
+        const signedOut = vi.fn()
+        const off = onUnauthorized(signedOut)
+
+        FakeWebSocket.last.closeWith(4401, 'signed_out')
+        off()
+        expect(signedOut).toHaveBeenCalledTimes(1)
+        expect(sync.connection).toBe('offline')
+        clock.advance(120_000)
+        expect(FakeWebSocket.instances).toHaveLength(1)
+
+        await resumeFor('acc-someone-else')
+        expect(FakeWebSocket.instances).toHaveLength(1)
+
+        await resumeFor(ME)
+        expect(FakeWebSocket.instances).toHaveLength(2)
+        FakeWebSocket.last.hello()
+        expect(sync.connection).toBe('live')
+
+        // resume() is the same way back.
+        FakeWebSocket.last.closeWith(4401, 'signed_out')
+        await resume()
+        expect(FakeWebSocket.instances).toHaveLength(3)
     })
 
     it('does not open a socket for a session that was refused at the first list', async () => {

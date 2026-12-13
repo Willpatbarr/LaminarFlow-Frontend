@@ -52,6 +52,10 @@ export type Rig = {
   loseNextResponse(match: (request: RequestLog) => boolean, times?: number): void
   /** Holds the next request that matches until `release()`; `reached` resolves once it is waiting. */
   hold(match: (request: RequestLog) => boolean): { reached: Promise<void>; release(): void }
+  /** The user signed in again as the same account: what store.ts's `resumeFor`
+   *  does. Un-parks the engine and releases a socket the server closed with
+   *  4401 (LFW-88); `engine.resume()` alone leaves that socket held. */
+  signedInAgain(): Promise<void>
   /** Stops everything and closes the database. */
   stop(): Promise<void>
 }
@@ -193,6 +197,10 @@ export async function startClient(account: Account, options: RigOptions = {}): P
       const seen = new Promise<void>((resolve) => (markSeen = resolve))
       held = { match, gate, seen, markSeen }
       return { reached: seen, release }
+    },
+    async signedInAgain() {
+      await engine.resume()
+      socket?.release()
     },
     async stop() {
       running.delete(self)
