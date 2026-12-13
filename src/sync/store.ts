@@ -1009,7 +1009,10 @@ export async function keepAsNew(entryId: number): Promise<string | null> {
 }
 
 export async function resume(): Promise<void> {
-    await running().engine.resume()
+    const started = running()
+    await started.engine.resume()
+    // As in `resumeFor`: a feed closed with 4401 stays held until this.
+    started.socket.release()
     await caughtUp()
 }
 

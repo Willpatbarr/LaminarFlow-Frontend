@@ -39,7 +39,7 @@ describe('an expired session', () => {
     expect(rig.connection()).toBe('offline')
 
     await me.login()
-    await rig.engine.resume()
+    await rig.signedInAgain()
     await rig.engine.idle()
 
     expect(rig.engine.status().paused).toBe(false)
@@ -61,7 +61,7 @@ describe('an expired session', () => {
     expect(await localTicket(rig, ticket.id)).toBeUndefined()
 
     await me.login()
-    await rig.engine.resume()
+    await rig.signedInAgain()
     await rig.engine.idle()
     expect(rig.engine.status()).toMatchObject({ paused: false, hydrated: true })
     expect(await localTicket(rig, ticket.id)).toMatchObject({ title: 'On the server' })
