@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { MarkdownEditor } from './MarkdownEditor'
 import type { ImageUpload } from './images'
 import { setEditorLinks, titlesChanged, type LinkTarget } from './internalLinks'
+import { tableCells } from './rawMarkdown'
 
 // The editor mounted for real in jsdom: Markdown in, Markdown out.
 
@@ -563,5 +564,33 @@ describe('task lists', () => {
     it('still renders a plain list as a list, a nested list inside it', async () => {
         const editor = await mount('- one\n- two\n  - nested')
         expect(editor.getHTML()).toBe('<ul><li><p>one</p></li><li><p>two</p><ul><li><p>nested</p></li></ul></li></ul>')
+    })
+})
+
+describe('Markdown the editor cannot edit (LFW-93)', () => {
+    const doc = 'Intro line.\n\n| Col A | Col B |\n| --- | --- |\n| 1 | 2 |\n\nOutro line.'
+
+    it('draws a table and keeps it, word for word, when someone types elsewhere', async () => {
+        const onChange = vi.fn()
+        const editor = await mount(doc, { onChange })
+        expect(screen.getByRole('columnheader', { name: 'Col A' })).toBeInTheDocument()
+        expect(screen.getByRole('cell', { name: '2' })).toBeInTheDocument()
+        editor.chain().focus('end').insertContent(' edited').run()
+        expect(onChange).toHaveBeenLastCalledWith(`${doc} edited`)
+    })
+
+    it.each([
+        ['an aligned table first in the text', '| a | b |\n|:--|--:|\n| x | y \\| z |'],
+        ['a table in a list item', '- item\n  | a | b |\n  | - | - |\n  | 1 | 2 |'],
+        ['a table in a quote', '> | a | b |\n> | - | - |\n> | 1 | 2 |'],
+        ['an HTML comment', 'a\n\n<!-- note -->\n\nb'],
+        ['an HTML block', '<p>hello <b>x</b></p>\n\nafter'],
+    ])('keeps %s through a round trip', async (_name, markdown) => {
+        const editor = await mount(markdown)
+        expect(editor.getMarkdown().trimEnd()).toBe(markdown)
+    })
+
+    it('splits table cells on unescaped pipes only', () => {
+        expect(tableCells('| a | b \\| c |\n| - | - |\n| 1 | |')).toEqual([['a', 'b | c'], ['1', '']])
     })
 })

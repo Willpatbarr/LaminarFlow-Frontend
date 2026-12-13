@@ -261,3 +261,27 @@
     font-size: 16px;
   }
 }
+
+/* A table or raw HTML block the editor keeps but cannot edit (LFW-93). */
+.md-raw {
+  overflow-x: auto;
+}
+
+.md-raw table {
+  border-collapse: collapse;
+}
+
+.md-raw th,
+.md-raw td {
+  padding: var(--s-4) var(--s-8);
+  border: 1px solid var(--border);
+  text-align: left;
+}
+
+.md-raw th {
+  font-weight: 600;
+}
+
+.md-raw.ProseMirror-selectednode {
+  outline: 2px solid var(--accent);
+}
