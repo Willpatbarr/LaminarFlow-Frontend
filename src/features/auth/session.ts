@@ -18,7 +18,9 @@ import type { components } from '@/api/schema'
 ║      logout       POST /auth/logout, then clear - clears even if the request fails
 ║      loggedOutElsewhere  a page restored from Back/forward after a logout: drop the stale session
 ║      wasExplicitLogout   did this page's user log out on purpose (the guard skips returnTo)
+║      signedInElsewhere   another tab signed in: reload if it is someone else, recover if it is us
 ║      onLogout     register a function to run after the store is cleared
+║      onSignedInElsewhereAsOther  register a function to run before that reload
 ║      can          does the signed-in account hold this permission
 ╠═ reached from ════════════════════════════════════════════════════════════════════════
 ║      the login and sign-up forms, route guards, the sync engine
@@ -70,6 +72,44 @@ function loggedOutMarker(): boolean {
     }
 }
 
+// Who this browser last saw signed in, and when, written by every tab each time
+// it learns it is signed in (LMFO-88). The cookie is shared by every tab, so a
+// sign-in in one tab is a sign-in in all of them: another tab that still shows
+// a different account must not keep working as if nothing happened, because its
+// edits would now go out under the new account. The time is in the value so
+// that signing in again as the same account is still news (storage events only
+// fire on a change). Best effort, like the logout marker.
+export const SIGNED_IN_KEY = 'lf:signed-in'
+
+function markSignedIn(accountId: string) {
+    try {
+        localStorage.setItem(SIGNED_IN_KEY, JSON.stringify({ account_id: accountId, at: Date.now() }))
+    } catch {
+        // Storage unavailable: other tabs find out at their next request.
+    }
+}
+
+/** The account in a `SIGNED_IN_KEY` value, or null for anything else. */
+function signedInAccount(raw: string | null): string | null {
+    if (!raw) return null
+    try {
+        const value: unknown = JSON.parse(raw)
+        const accountId = (value as { account_id?: unknown } | null)?.account_id
+        return typeof accountId === 'string' ? accountId : null
+    } catch {
+        return null
+    }
+}
+
+/** What `SIGNED_IN_KEY` holds now, for a page that was frozen and missed the event. */
+export function signedInMarker(): string | null {
+    try {
+        return localStorage.getItem(SIGNED_IN_KEY)
+    } catch {
+        return null
+    }
+}
+
 // True in the document where the user chose to log out, until they sign in
 // again. In memory on purpose: a fresh visit in a new document with no session
 // is a genuine signed-out visit and keeps its returnTo (LAM-63).
@@ -111,6 +151,7 @@ function set(status: SessionStatus, me: Me | null) {
     if (status === 'authenticated') {
         explicitLogout = false
         markLoggedOutMarker(false)
+        if (me) markSignedIn(me.account_id)
     }
     flush()
 }
@@ -247,12 +288,62 @@ export async function logout(): Promise<void> {
     set('anonymous', null)
 
     // Hooks wipe local data, which must happen whatever the server said, and
-    // must not depend on each other. `async` so a hook that throws before its
-    // first await still lands in allSettled instead of escaping the map.
-    const results = await Promise.allSettled([...logoutHooks].map(async (hook) => hook()))
+    // must not depend on each other.
+    await runHooks(logoutHooks, 'a logout hook failed')
+}
+
+// `async` so a hook that throws before its first await still lands in
+// allSettled instead of escaping the map.
+async function runHooks(hooks: Set<() => void | Promise<void>>, failure: string): Promise<void> {
+    const results = await Promise.allSettled([...hooks].map(async (hook) => hook()))
     for (const result of results) {
-        if (result.status === 'rejected') console.error('a logout hook failed', result.reason)
+        if (result.status === 'rejected') console.error(failure, result.reason)
     }
+}
+
+// Who to tell before the page reloads for another tab's sign-in as someone
+// else. The sync layer stops its engine here, so nothing this page still holds
+// for the old account is sent under the new one's cookie.
+const switchHooks = new Set<() => void | Promise<void>>()
+
+/** Runs `fn` (and waits for it) when another tab has signed in as a different
+ *  account, just before this page reloads. Returns the function that
+ *  unregisters it. */
+export function onSignedInElsewhereAsOther(fn: () => void | Promise<void>): () => void {
+    switchHooks.add(fn)
+    return () => {
+        switchHooks.delete(fn)
+    }
+}
+
+/** Another tab signed in (`raw` is the new `SIGNED_IN_KEY` value; LMFO-88).
+ *  - This page shows a different account: what is on screen, and anything not
+ *    yet sent, belongs to someone the cookie no longer speaks for. The hooks
+ *    stop the work, then the page reloads and comes back as the new account.
+ *  - The same account, with the "signed out" banner up: the session is good
+ *    again, so the banner is re-checked (and clears) at once.
+ *  - Signed out here: ask who the cookie belongs to now, so this tab follows.
+ *  Anything else (the same account and nothing wrong, or the first answer
+ *  still on its way) needs nothing. Never rejects. */
+export async function signedInElsewhere(raw: string | null, reload: () => void = () => location.reload()): Promise<void> {
+    const accountId = signedInAccount(raw)
+    if (!accountId) return
+    const { status, mine, expired } = untrack(() => ({
+        status: state.status,
+        mine: state.me?.account_id ?? null,
+        expired: state.expired,
+    }))
+    if (status === 'anonymous') {
+        await refresh().catch((error: unknown) => console.error('could not load the session', error))
+        return
+    }
+    if (status !== 'authenticated') return
+    if (mine === accountId) {
+        if (expired) await recheckExpired()
+        return
+    }
+    await runHooks(switchHooks, 'an account-switch hook failed')
+    reload()
 }
 
 /** A page that was kept in the back/forward cache (or another tab) still thinks
