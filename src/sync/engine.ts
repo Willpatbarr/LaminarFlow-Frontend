@@ -281,6 +281,9 @@ export type SyncEngine = {
 
 type Rows = EntityTables<any>
 
+/** A queued `project.deleted` frame: the project's id, and its team. */
+type ProjectGone = { projectGone: string; teamId: string | null }
+
 /** An archive's payload, as the rest arguments of the call: none for an entity
  *  whose archive carries nothing, one for one whose archive says more. */
 type ArchiveArgs<N extends EntityName> = EntityArchives[N] extends null ? [] : [payload: EntityArchives[N]]
@@ -348,7 +351,10 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
     const waits = new Map<number, number>()
 
     // Frames waiting for the worker, in arrival order.
-    let remoteQueue: { event: AnyEvent; resolve: (changed: boolean) => void }[] = []
+    // `project.deleted` goes through the same queue as row frames, so the frames the server sent
+    // before it (its documents moving to the team, a last edit of one of its tickets) are applied
+    // first and cannot bring back a row it took away.
+    let remoteQueue: { event: AnyEvent | ProjectGone; resolve: (changed: boolean) => void }[] = []
     // Things archived by someone else, and the version they were archived at.
     // Events are not ordered across writers, so an update at version 2 can still
     // arrive after the archive at 3, and with the server's copy deleted there
@@ -1213,7 +1219,10 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
             for (const item of batch) {
                 let applied = false
                 try {
-                    applied = await db.write((tx) => applyOne(tx, item.event))
+                    const event = item.event
+                    applied = await db.write((tx) =>
+                        'projectGone' in event ? dropProject(tx, event) : applyOne(tx, event),
+                    )
                 } catch (error) {
                     // One bad write must not stop the rest; the next hydration
                     // repairs whatever it would have done.
@@ -1224,6 +1233,88 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
             }
             if (changed && isRunning()) notify()
         }
+    }
+
+    // `project.deleted` (LFS-86): the server deleted the project's tickets (with their comments),
+    // epics, sprints, milestones, boards, document folders and saved views with it, and announces
+    // none of them one by one (docs/realtime.md). They go from both copies here, and so does
+    // everything queued for them: a send about a row that no longer exists could only fail, or
+    // retry for ever. Its documents stay, moved to the project's team and out of any folder - the
+    // server's `document.updated` frames for them come first, so this only covers a frame that
+    // was missed, and what is queued for one is moved with it.
+    // The frame's team is used when the project row is already gone (a list that ran while it was
+    // deleted can drop the project and still hold some of its rows).
+    async function dropProject(tx: SyncTx, { projectGone: id, teamId }: ProjectGone): Promise<boolean> {
+        const project = await tx.projects.get(id)
+        const team = project?.team_id ?? teamId
+
+        const gone = new Set<string>()
+        const drop = async (entity: EntityName, goes: (row: Record<string, unknown>) => boolean) => {
+            const { rows, server: copies } = tables(tx, entity)
+            for (const table of [copies, rows]) {
+                for (const row of (await table.all()) as Record<string, unknown>[]) {
+                    if (!goes(row)) continue
+                    gone.add(row.id as string)
+                    await table.delete(row.id as string)
+                }
+            }
+        }
+        const inProject = (row: Record<string, unknown>) => row.project_id === id
+        for (const entity of ['ticket', 'epic', 'sprint', 'milestone', 'board', 'document_folder'] as const) {
+            await drop(entity, inProject)
+        }
+        const lost = new Set(gone)
+        await drop('comment', (row) => lost.has(row.ticket_id as string))
+        // A view of the project, or of one of its boards.
+        await drop('saved_view', (row) => inProject(row) || lost.has(row.board_id as string))
+
+        const moved = (row: Record<string, unknown>) =>
+            team && (row.project_id === id || lost.has(row.folder_id as string))
+                ? { ...row, team_id: team, project_id: null, folder_id: null }
+                : row
+        let changed = project !== undefined || gone.size > 0
+        const { rows: docs, server: docCopies } = tables(tx, 'document')
+        for (const table of [docCopies, docs]) {
+            for (const row of (await table.all()) as Record<string, unknown>[]) {
+                const next = moved(row)
+                if (next === row) continue
+                await table.put(next)
+                changed = true
+            }
+        }
+
+        for (const entry of await tx.outbox.all()) {
+            const payload = (entry.payload ?? {}) as Record<string, unknown>
+            const about =
+                gone.has(entry.entity_id) ||
+                (entry.entity !== 'document' && inProject(payload)) ||
+                lost.has(payload.ticket_id as string) ||
+                lost.has(payload.board_id as string)
+            if (about) {
+                changed = true
+                waits.delete(entry.id)
+                await tx.outbox.delete(entry.id)
+                continue
+            }
+            if (entry.entity === 'document' && entry.kind !== 'archive') {
+                const next = moved(payload)
+                if (next === payload) continue
+                // An edit carries only the project and folder; a create and an unarchive carry the
+                // team as well.
+                if (entry.kind === 'update') delete next.team_id
+                await tx.outbox.put({ ...entry, payload: next } as OutboxEntry)
+                changed = true
+            }
+        }
+        if (project) await tx.projects.delete(id)
+        return changed
+    }
+
+    function projectGone(frame: unknown): ProjectGone | null {
+        if (typeof frame !== 'object' || frame === null) return null
+        const { type, project_id: id, team_id: teamId } = frame as { type?: unknown; project_id?: unknown; team_id?: unknown }
+        if (type !== 'project.deleted' || typeof id !== 'string') return null
+        return { projectGone: id, teamId: typeof teamId === 'string' ? teamId : null }
     }
 
     // Teams and projects are read-only context, not sync entities: there is no outbox, no
@@ -1330,7 +1421,7 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
     function applyRemote(frame: unknown): Promise<boolean> {
         const rename = contextFrame(frame)
         if (rename) return rename
-        const event = remote.parseEvent(frame)
+        const event: AnyEvent | ProjectGone | null = projectGone(frame) ?? remote.parseEvent(frame)
         if (!event || !isRunning()) return Promise.resolve(false)
         const done = new Promise<boolean>((resolve) => remoteQueue.push({ event, resolve }))
         kick()
