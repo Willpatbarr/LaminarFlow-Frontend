@@ -1378,7 +1378,13 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
             if (kind === 'team') {
                 if (await tx.teams.get(id)) return false
                 if (typeof body.workspace_id !== 'string') return false
-                await tx.teams.put({ id, workspace_id: body.workspace_id, name })
+                const role = body.my_role
+                await tx.teams.put({
+                    id,
+                    workspace_id: body.workspace_id,
+                    name,
+                    my_role: role === 'owner' || role === 'admin' || role === 'member' ? role : null,
+                })
                 const statuses = Array.isArray(body.statuses) ? (body.statuses as Record<string, unknown>[]) : []
                 for (const st of statuses) {
                     if (typeof st.id !== 'string' || typeof st.name !== 'string') continue
@@ -1446,7 +1452,13 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
         })
     }
 
+    // team.joined (ADR 0009): this account joined a team, here or on another device. Every list
+    // held was made before it could see that team, so everything is listed again.
+    const isTeamJoined = (frame: unknown) =>
+        typeof frame === 'object' && frame !== null && (frame as { type?: unknown }).type === 'team.joined'
+
     function applyRemote(frame: unknown): Promise<boolean> {
+        if (isTeamJoined(frame)) return isRunning() ? hydrate() : Promise.resolve(false)
         const rename = contextFrame(frame)
         if (rename) return rename
         const event: AnyEvent | ProjectGone | null = projectGone(frame) ?? remote.parseEvent(frame)

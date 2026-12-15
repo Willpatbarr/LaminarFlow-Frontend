@@ -64,6 +64,7 @@ import type {
     StatusEntry,
     StatusFields,
     Team,
+    TeamRole,
     Ticket,
     TicketEntry,
     DocEntry,
@@ -99,6 +100,7 @@ import { identifierOf } from './types'
 ║      resumeFor, retryNow                         after a re-login (same account only); skip the backoff
 ║      ticketHead, archiveOnHold, unsyncedCount    a ticket's queue head; whether its archive is parked; how many changes are unsent
 ║      createTeam, createProject                   first-run setup; online only
+║      joinTeam                                    enter a team's invite code (ADR 0009); online only
 ║      startSync, stopSync, wipeLocalData          lifecycle (called from session.ts)
 ║      sync.connection                              the change feed's state, for the indicator
 ╠═ reached from ════════════════════════════════════════════════════════════════════════
@@ -190,6 +192,7 @@ type Running = {
     engine: SyncEngine
     socket: RealtimeSocket
     api: SyncApi
+    connectivity: Connectivity
     off: () => void
 }
 
@@ -404,7 +407,7 @@ export function startSync(accountId: string, options: StartOptions = {}): Promis
                 for (const listener of unauthorizedListeners) listener()
             },
         })
-        const started: Running = { accountId, db, engine, socket, api, off: () => {} }
+        const started: Running = { accountId, db, engine, socket, api, connectivity, off: () => {} }
         started.off = engine.subscribe((change) => {
             // A 401 anywhere (a send, a list) parks the engine; a socket opened
             // now would be refused too. `resume()` brings it back.
@@ -1122,4 +1125,61 @@ export async function createProject(teamId: string, name: string): Promise<Proje
     await rehydrate()
     await selectProject(data.id)
     return { id: data.id, team_id: data.team_id, name: data.name, key: data.key ?? null }
+}
+
+// ── joining a team by its invite code (ADR 0009) ────────────────────────────
+// A direct call like createTeam: joining needs the server's answer, so it is never queued.
+// The code is the caller's to forget: it is not written to the database, nor logged.
+
+export type JoinOutcome =
+    | { ok: true; team: Team; /** Already a member: nothing changed on the server. */ already: boolean }
+    | {
+          ok: false
+          reason: 'not_found' | 'throttled' | 'offline' | 'signed_out' | 'refused' | 'server'
+          /** For `throttled`: seconds until a code is accepted again, when the server said. */
+          retryAfter?: number
+      }
+
+const ROLES: readonly TeamRole[] = ['owner', 'admin', 'member']
+
+/** Joins the team whose invite code this is, lists everything again (the new team's projects,
+ *  tickets and the rest), and resolves with the team. Never throws. */
+export async function joinTeam(code: string): Promise<JoinOutcome> {
+    const active = running()
+    if (!active.connectivity.isOnline()) return { ok: false, reason: 'offline' }
+    const before = new Set(state.teams.map((team) => team.id))
+    const send = () => active.api.POST('/api/v1/teams/join', { body: { code } })
+    let answer: Awaited<ReturnType<typeof send>>
+    try {
+        answer = await send()
+    } catch {
+        return { ok: false, reason: 'offline' }
+    }
+    const { data, response } = answer
+    if (!data) {
+        const problem = toProblem(response, answer.error)
+        if (problem.code === 'invite_code_not_found') return { ok: false, reason: 'not_found' }
+        if (problem.code === 'invite_code_throttled') {
+            const seconds = Number.parseInt(response.headers.get('Retry-After') ?? '', 10)
+            return { ok: false, reason: 'throttled', ...(Number.isFinite(seconds) && seconds > 0 ? { retryAfter: seconds } : {}) }
+        }
+        if (classify(response) === 'unauthorized') {
+            for (const listener of unauthorizedListeners) listener()
+            return { ok: false, reason: 'signed_out' }
+        }
+        return { ok: false, reason: classify(response) === 'server' ? 'server' : 'refused' }
+    }
+    const team: Team = {
+        id: data.id,
+        workspace_id: data.workspace_id,
+        name: data.name,
+        my_role: ROLES.includes(data.my_role as TeamRole) ? (data.my_role as TeamRole) : null,
+    }
+    if (current === active) await rehydrate()
+    return { ok: true, team, already: before.has(team.id) }
+}
+
+/** The team's projects, by name: where a team is opened. */
+export function projectsForTeam(teamId: string): Project[] {
+    return state.projects.filter((project) => project.team_id === teamId).toSorted((a, b) => a.name.localeCompare(b.name))
 }

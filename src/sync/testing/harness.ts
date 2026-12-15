@@ -151,6 +151,7 @@ export const TEAM = {
     id: 'team-1',
     workspace_id: 'ws-1',
     name: 'Core',
+    my_role: 'owner',
     aspect_types: [],
     statuses: [
         { id: 's-todo', name: 'To Do', color: '#94a3b8', position: 1, category: 'not_started' },

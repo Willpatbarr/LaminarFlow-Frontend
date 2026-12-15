@@ -116,7 +116,13 @@ export type DocFolderFields = Pick<DocFolder, 'name' | 'parent_id'>
 
 export type NewDocFolder = DocFolderFields & Pick<DocFolder, 'project_id'>
 
-export type Team = { id: string; workspace_id: string; name: string }
+/** The signed-in account's part in a team (ADR 0009 in the backend). An owner or admin may
+ *  read and replace the team's invite code; a member may not. */
+export type TeamRole = 'owner' | 'admin' | 'member'
+
+/** `my_role` is null when it is not known yet: a team that arrived on `team.updated`, which
+ *  goes to every member and so carries nobody's role. The next list fills it in. */
+export type Team = { id: string; workspace_id: string; name: string; my_role?: TeamRole | null }
 
 export type Project = {
     id: string

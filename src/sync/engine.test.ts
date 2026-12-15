@@ -1447,7 +1447,7 @@ describe('hydration', () => {
         expect(engine.status()).toMatchObject({ hydration: 'done', hydrated: true })
         const snapshot = await db.snapshot()
         expect(snapshot.tickets.map((t) => t.id)).toEqual(['t-1', 't-2', 't-3'])
-        expect(snapshot.teams).toEqual([{ id: 'team-1', workspace_id: 'ws-1', name: 'Core' }])
+        expect(snapshot.teams).toEqual([{ id: 'team-1', workspace_id: 'ws-1', name: 'Core', my_role: 'owner' }])
         expect(snapshot.projects).toEqual([{ id: 'p-1', team_id: 'team-1', name: 'Launch', key: 'LAU' }])
         expect(snapshot.statuses.map((s) => [s.name, s.team_id, s.position])).toEqual([
             ['In Progress', 'team-1', 2],
