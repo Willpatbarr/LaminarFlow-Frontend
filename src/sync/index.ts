@@ -56,6 +56,7 @@ export type {
     StatusFields,
     NewStatus,
     Team,
+    TeamRole,
     Ticket,
     TicketConflict,
     TicketEntry,

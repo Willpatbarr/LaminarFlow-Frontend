@@ -1,4 +1,4 @@
-import { expect, newAccount, signedInAs, test } from './support/app'
+import { expect, newAccount, newWorld, signedInAs, test } from './support/app'
 
 // LAM-96: a document is created, Markdown typed and pasted renders, it is saved
 // through the outbox, and a reload shows it still there.
@@ -11,6 +11,8 @@ test('Markdown typed and pasted renders, is stored as Markdown, and survives a r
     baseURL,
 }) => {
     const account = await newAccount('docs')
+    // In a team: an account in none sees only the no-team screen (ADR 0009).
+    await newWorld(account)
     await signedInAs(context, account, baseURL!)
 
     await page.goto('/documents')
@@ -80,6 +82,7 @@ test('a document written by an API client opens rendered, and its internal links
     baseURL,
 }) => {
     const account = await newAccount('docs-api')
+    await newWorld(account)
     const made = await account.api.POST('/api/v1/documents', {
         params: { header: { 'Idempotency-Key': crypto.randomUUID() } },
         body: {

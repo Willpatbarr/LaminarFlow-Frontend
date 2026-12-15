@@ -6,6 +6,7 @@ import {
     connectionIs,
     expect,
     fields,
+    joinTeamOf,
     newAccount,
     openProject,
     openTicket,
@@ -137,7 +138,8 @@ for (const scheme of SCHEMES) {
 
         test('the documents list, a document and the review dialog', async ({ page, context, baseURL }, testInfo) => {
             const { account, world } = await seeded(context, baseURL!)
-            await newAccount('axe-reviewer')
+            // Someone in the team to ask, so the review dialog has a reviewer to list (ADR 0009).
+            await joinTeamOf(account, world.teamId, await newAccount('axe-reviewer'))
             // Documents are shared by every account on the server, so the title is unique to this run.
             const title = `Scanned document ${crypto.randomUUID().slice(0, 8)}`
             const made = await account.api.POST('/api/v1/documents', {

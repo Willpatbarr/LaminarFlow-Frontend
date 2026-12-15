@@ -15,6 +15,8 @@ const PNG = Buffer.from(
 
 test('an image pasted into a document uploads, embeds, and is still there after a reload', async ({ page, context, baseURL }) => {
     const account = await newAccount('images')
+    // In a team: an account in none sees only the no-team screen (ADR 0009).
+    await projectOf(account)
     await signedInAs(context, account, baseURL!)
 
     await page.goto('/documents')

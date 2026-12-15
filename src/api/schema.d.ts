@@ -1043,6 +1043,7 @@ export interface paths {
          *     - `display_name` (text)
          *     - `email` (text)
          *     - `role` (text)
+         *     - `team` (uuid_set)
          *
          *     Page size defaults to 50 and may not exceed 200.
          */
@@ -1204,7 +1205,7 @@ export interface paths {
         post?: never;
         /**
          * Delete a project and its tickets, for good
-         * @description Its tickets (archived ones too, with their comments, files and history), epics, sprints, milestones, boards and document folders go with it, and nothing but a backup brings them back. Its documents are kept: they move to the project's team. Each document moved is announced as `document.updated`, then the project as `project.deleted`.
+         * @description Its tickets (archived ones too, with their comments, files and history), epics, sprints, milestones, boards, document folders and saved views (everyone's, shared or private; team-wide views stay) go with it, and nothing but a backup brings them back. Its documents are kept: they move to the project's team. Each document moved is announced as `document.updated`, then the project as `project.deleted`.
          */
         delete: operations["delete-project"];
         options?: never;
@@ -1590,6 +1591,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/teams/join": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Join a team with its invite code
+         * @description Session only. Makes you a `member` of the team the code belongs to and answers with the team (`my_role` set). Already in the team: 200 with the team, your role unchanged. A code that opens no team - mistyped, replaced, never issued - is 404 `invite_code_not_found`, one answer for all. After 10 wrong codes in 10 minutes an account gets 429 `invite_code_throttled` with `Retry-After` (seconds) until the oldest of them is 10 minutes old. A join that made you a member also sends `team.joined` to your own open sockets, telling every client of yours to list again.
+         */
+        post: operations["join-team"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/teams/list": {
         parameters: {
             query?: never;
@@ -1600,7 +1621,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * List the workspace's teams, each with its statuses (a read - see the description for why it is a POST)
+         * List the teams you are a member of, each with its statuses and your role (a read - see the description for why it is a POST)
          * @description Reads a page. POST rather than GET because nested and/or filters do not encode cleanly in a query string, and a per-caller ticket list is not cacheable - so a GET would buy nothing and cost expressiveness. Nothing is written.
          *
          *     Pagination is keyset: pass the previous page's `next_cursor` back as `cursor`. A cursor is only valid for the filter and sort it was minted under; changing either restarts from the first page.
@@ -1635,6 +1656,46 @@ export interface paths {
          */
         put: operations["update-team"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{id}/invite-code": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read a team's invite code
+         * @description Session only. For an owner or admin of the team (`my_role` on the team body says which you are). The first read makes the code; later reads return the same one until it is replaced. 403 `not_team_admin` for a member who is neither; 404 `team_not_found` for someone not in the team.
+         */
+        get: operations["get-team-invite-code"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{id}/invite-code/replace": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Replace a team's invite code
+         * @description Session only, owner or admin, refused as `get-team-invite-code` is. The old code stops working at once; the response carries the new one. Nobody already in the team is removed.
+         */
+        post: operations["replace-team-invite-code"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2972,6 +3033,28 @@ export interface components {
              */
             team_id: string;
         };
+        InviteCodeBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/v1/schemas/InviteCodeBody.json
+             */
+            readonly $schema?: string;
+            /** @description The team's current invite code, grouped for reading: ABCDE-FGHJK. Ten characters from 23456789ABCDEFGHJKMNPQRSTUVWXYZ (no 0, O, 1, I or L). Give it to a person; they enter it at POST /teams/join. */
+            code: string;
+            /** Format: uuid */
+            team_id: string;
+        };
+        JoinTeamInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/v1/schemas/JoinTeamInputBody.json
+             */
+            readonly $schema?: string;
+            /** @description The invite code as the person typed it. Any case; spaces and dashes are ignored. */
+            code: string;
+        };
         LabelBody: {
             /**
              * Format: uri
@@ -3975,6 +4058,11 @@ export interface components {
             /** @description Seeded on creation. Starter types, not system types. Empty on get and list, which do not load them. */
             aspect_types: string[] | null;
             id: string;
+            /**
+             * @description Your role on this team (ADR 0009): owner or admin may read and replace its invite code (GET /teams/{id}/invite-code), member may not. Every team you can read is one you are in, so it is set on every response. Null in a team.updated event, which goes to every member and so cannot carry one person's role.
+             * @enum {string|null}
+             */
+            my_role: "owner" | "admin" | "member" | null;
             name: string;
             /** @description Seeded on creation. Ordinary rows - rename or delete them freely. */
             statuses: components["schemas"]["StatusBody"][] | null;
@@ -7681,6 +7769,39 @@ export interface operations {
             };
         };
     };
+    "join-team": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JoinTeamInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     "list-teams": {
         parameters: {
             query?: never;
@@ -7767,6 +7888,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TeamBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "get-team-invite-code": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InviteCodeBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "replace-team-invite-code": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InviteCodeBody"];
                 };
             };
             /** @description Error */

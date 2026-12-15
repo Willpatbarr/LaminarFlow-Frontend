@@ -34,6 +34,8 @@ async function typeIntoEditor(page: Page, name: string, text: string) {
 
 test('a new document keeps its title and text typed through the id swap', async ({ page, context, baseURL }) => {
     const account = await newAccount('swapdoc')
+    // In a team: an account in none sees only the no-team screen (ADR 0009).
+    await projectOf(account)
     await signedInAs(context, account, baseURL!)
     await page.goto('/documents')
     await connectionIs(page, 'Connected')

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 
 import { eventually, startClient, type Rig } from './support/rig'
-import { fields, newAccount, newWorld, serverArchive, serverCreate, serverTickets } from './support/stack'
+import { fields, newAccount, newWorld, serverArchive, serverCreate, serverTickets, joinTeamOf } from './support/stack'
 
 // Hydration is "list everything, then replace what is local with it". The
 // dangerous parts are the ends: stopping after the first page (silently
@@ -56,6 +56,7 @@ describe('hydration', () => {
     const me = await newAccount('me')
     const other = await newAccount('other')
     const world = await newWorld(me)
+    await joinTeamOf(me, world.teamId, other)
     const keep = await serverCreate(other, world.projectId, fields('Stays'))
     const doomed = await serverCreate(other, world.projectId, fields('Goes'))
 
@@ -75,6 +76,7 @@ describe('hydration', () => {
     const me = await newAccount('me')
     const other = await newAccount('other')
     const world = await newWorld(me)
+    await joinTeamOf(me, world.teamId, other)
     const rig = await startClient(me)
     rigs.push(rig)
     await eventually('the socket is live', () => rig.connection() === 'live' || undefined)

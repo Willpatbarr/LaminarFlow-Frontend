@@ -1,4 +1,4 @@
-import { connectionIs, expect, newAccount, projectOf, signedInAs, test } from './support/app'
+import { connectionIs, expect, newAccount, projectOf, signedInAs, test, joinTeamOf } from './support/app'
 
 // LAM-121: select text, ask for a review, and the second user answers it. The
 // marker shows for both while the request is open; once it is approved the
@@ -22,6 +22,7 @@ test('one user requests a review on a paragraph, a second user approves it, and 
     const alice = await newAccount('alice')
     const bob = await newAccount('bob')
     const world = await projectOf(alice)
+    await joinTeamOf(alice, world.teamId, bob)
     const documentId = await documentWith(alice, world.projectId, 'Please look over this paragraph.')
 
     await signedInAs(context, alice, baseURL!)
@@ -88,6 +89,7 @@ test('Request changes asks for a note, confirms in place, and the requester sees
     const alice = await newAccount('alice-note')
     const bob = await newAccount('bob-note')
     const world = await projectOf(alice)
+    await joinTeamOf(alice, world.teamId, bob)
     const documentId = await documentWith(alice, world.projectId, 'Tighten this sentence up.')
     const made = await alice.api.POST('/api/v1/review-requests', {
         params: { header: { 'Idempotency-Key': crypto.randomUUID() } },
@@ -133,6 +135,7 @@ test('an approval that went stale says who had approved the earlier text; the re
     const alice = await newAccount('alice-stale')
     const bob = await newAccount('bob-stale')
     const world = await projectOf(alice)
+    await joinTeamOf(alice, world.teamId, bob)
     const documentId = await documentWith(alice, world.projectId, 'Please look over this paragraph.')
     const made = await alice.api.POST('/api/v1/review-requests', {
         params: { header: { 'Idempotency-Key': crypto.randomUUID() } },
@@ -167,6 +170,7 @@ test('offsets count characters, not UTF-16 units: a selection after emoji lands 
     const alice = await newAccount('alice-emoji')
     const bob = await newAccount('bob-emoji')
     const world = await projectOf(alice)
+    await joinTeamOf(alice, world.teamId, bob)
     // 🚀 and 🎉 are one character each on the server and two units in JavaScript.
     const documentId = await documentWith(alice, world.projectId, '🚀🎉 Ship it Friday')
 
@@ -195,6 +199,7 @@ test('a comment shows its author by name', async ({ page, context, browser, base
     const alice = await newAccount('alice-name')
     const bob = await newAccount('bob-name')
     const world = await projectOf(alice)
+    await joinTeamOf(alice, world.teamId, bob)
     const documentId = await documentWith(alice, world.projectId, 'Notes')
     const posted = await alice.api.POST('/api/v1/comments', {
         params: { header: { 'Idempotency-Key': crypto.randomUUID() } },

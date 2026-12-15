@@ -10,6 +10,7 @@ import {
     test,
     type Account,
     type World,
+    joinTeamOf,
 } from './support/app'
 
 // LAM-107: the Kanban board. Every assertion about "saved" reads the server.
@@ -34,6 +35,7 @@ test('a dragged card changes status and keeps its place; the move survives a rel
     const alice = await newAccount('alice')
     const bob = await newAccount('bob')
     const world = await projectOf(alice)
+    await joinTeamOf(alice, world.teamId, bob)
     const [todo, doing] = world.statusIds
     const [todoName, doingName] = world.statusNames
     const one = await serverCreate(alice, world.projectId, fields('Card one', { status_id: todo }))

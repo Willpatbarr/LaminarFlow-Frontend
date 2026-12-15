@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 
 import { eventually, localTicket, outbox, startClient, type Rig, type RequestLog } from './support/rig'
-import { fields, must, newAccount, newWorld, serverArchive, serverTickets, serverUpdate, type World } from './support/stack'
+import { fields, must, newAccount, newWorld, serverArchive, serverTickets, serverUpdate, type World, joinTeamOf } from './support/stack'
 
 // A create whose response is lost (LAM-76), against the real server. The
 // question: does the retry make a second ticket, and does it reconcile to the
@@ -18,6 +18,7 @@ async function setup() {
   const me = await newAccount('me')
   const other = await newAccount('other')
   const world = await newWorld(me)
+  await joinTeamOf(me, world.teamId, other)
   const rig = await startClient(me, { socket: false })
   rigs.push(rig)
   return { me, other, world, rig }

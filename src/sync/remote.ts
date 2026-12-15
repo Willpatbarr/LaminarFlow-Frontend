@@ -51,6 +51,7 @@ export function createRemote(api: SyncApi) {
                     id: team.id,
                     workspace_id: team.workspace_id,
                     name: team.name,
+                    my_role: team.my_role ?? null,
                 })),
                 projects: projects.map((project) => ({
                     id: project.id,

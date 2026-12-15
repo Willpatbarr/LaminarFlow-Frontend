@@ -8,6 +8,7 @@ import {
     test,
     type Account,
     type World,
+    joinTeamOf,
 } from './support/app'
 
 // LAM-118: save a filtered board as a team view; a second person opens it from
@@ -32,6 +33,7 @@ test('a filtered board saved as a team view opens from a teammate\'s sidebar; a 
     const alice = await newAccount('alice')
     const bob = await newAccount('bob')
     const world = await projectOf(alice)
+    await joinTeamOf(alice, world.teamId, bob)
     const [todo, doing] = world.statusIds
     const [todoName, doingName] = world.statusNames
     await serverCreate(alice, world.projectId, fields('Card one', { status_id: todo }))

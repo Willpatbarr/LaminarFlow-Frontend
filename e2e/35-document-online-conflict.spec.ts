@@ -1,6 +1,6 @@
 import type { BrowserContext, Page } from '@playwright/test'
 
-import { connectionIs, expect, newAccount, projectOf, signedInAs, test, type Account } from './support/app'
+import { connectionIs, expect, newAccount, projectOf, signedInAs, test, type Account, joinTeamOf } from './support/app'
 
 // LAM-166: the document side of 34-online-conflict. A change someone else saves
 // while you are typing is a conflict only if it touched a title or body key you
@@ -10,6 +10,7 @@ async function setup(page: Page, context: BrowserContext, baseURL: string) {
     const alice = await newAccount('alice')
     const bob = await newAccount('bob')
     const world = await projectOf(alice)
+    await joinTeamOf(alice, world.teamId, bob)
     const made = await alice.api.POST('/api/v1/documents', {
         params: { header: { 'Idempotency-Key': crypto.randomUUID() } },
         body: { title: 'Shared doc', type: 'normal', project_id: world.projectId, body: { content: 'Shared body' } },

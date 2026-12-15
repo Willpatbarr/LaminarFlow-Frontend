@@ -11,6 +11,7 @@ import {
     serverCreate,
     signedInAs,
     test,
+    joinTeamOf,
 } from './support/app'
 
 // Two people, two browsers, one real WebSocket. Neither page reloads: a marker
@@ -26,6 +27,7 @@ test('an edit in one browser shows up in another account\'s open ticket, live', 
     const alice = await newAccount('alice')
     const bob = await newAccount('bob')
     const world = await projectOf(alice)
+    await joinTeamOf(alice, world.teamId, bob)
     const ticket = await serverCreate(alice, world.projectId, fields('Original title', { description: 'Original body' }))
 
     await signedInAs(context, alice, baseURL!)
@@ -67,6 +69,7 @@ test('a ticket created and then archived elsewhere appears in, then leaves, an o
     const alice = await newAccount('alice')
     const bob = await newAccount('bob')
     const world = await projectOf(alice)
+    await joinTeamOf(alice, world.teamId, bob)
 
     await signedInAs(context, alice, baseURL!)
     const bobContext = await browser.newContext()

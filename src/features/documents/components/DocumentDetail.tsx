@@ -164,6 +164,11 @@ function DocumentEditor(props: DocumentEditorProps) {
     )
 
     const isAspect = () => props.doc.type === 'aspect'
+    // Whose people may review it (ADR 0009): its project's team, else its own team, else none.
+    const docTeamId = () =>
+        (props.doc.project_id ? sync.projects.find((project) => project.id === props.doc.project_id)?.team_id : undefined) ??
+        props.doc.team_id ??
+        null
     // The type is not a synced entity, so it is asked for: on opening, when the
     // document changes (a sync landed), when the tab is shown again, and on a timer.
     const feed = createAspectTypeFeed(
@@ -436,6 +441,7 @@ function DocumentEditor(props: DocumentEditorProps) {
                                 review={{
                                     documentId: props.routeId,
                                     accountId: props.accountId,
+                                    teamId: docTeamId(),
                                     canRequest: synced(),
                                     open: openOn(field().id),
                                     decided: decidedOn(field().id),
@@ -464,6 +470,7 @@ function DocumentEditor(props: DocumentEditorProps) {
                         stored={() => storedText(null)}
                         canRequest={synced()}
                         accountId={props.accountId}
+                        teamId={docTeamId()}
                         open={openOn(null)}
                         decided={decidedOn(null)}
                         onAsked={notifyReviewRequested}
@@ -573,6 +580,7 @@ function AspectFieldEditor(props: AspectFieldEditorProps) {
         <ReviewableField
             documentId={props.review.documentId}
             accountId={props.review.accountId}
+            teamId={props.review.teamId}
             canRequest={props.review.canRequest}
             open={props.review.open}
             decided={props.review.decided}

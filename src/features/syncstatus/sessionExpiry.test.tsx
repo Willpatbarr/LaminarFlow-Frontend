@@ -191,7 +191,7 @@ describe('the session ending mid-action', () => {
         })
         signedIn = false
         const user = userEvent.setup()
-
+        await user.click(await screen.findByRole('button', { name: 'Create a team' }))
         await user.click(await screen.findByRole('button', { name: 'Create team and project' }))
 
         expect(await screen.findByText(/You've been signed out. Sign in from the banner above/)).toBeInTheDocument()
