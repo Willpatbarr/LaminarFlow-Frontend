@@ -170,7 +170,7 @@ type ProjectTicketsProps = {
 function ProjectTickets(props: ProjectTicketsProps) {
     const navigate = useNavigate()
     const location = useLocation()
-    // The side panel: `/?ticket=<id>`. Plain data in the address, so a reload or
+    // The side panel: `/tickets?ticket=<id>`. Plain data in the address, so a reload or
     // a shared link opens the same panel; the row's own href still goes to the
     // full page (open in a new tab, or with a modifier key).
     const openId = () => new URLSearchParams(location.search).get('ticket') || null
@@ -184,7 +184,7 @@ function ProjectTickets(props: ProjectTicketsProps) {
     const view = createMemo(() => fromSearch(new URLSearchParams(location.search)))
     const go = (params: URLSearchParams, replace: boolean) => {
         const query = params.toString()
-        navigate(query ? `/?${query}` : '/', { replace })
+        navigate(query ? `/tickets?${query}` : '/tickets', { replace })
     }
     function showTicket(id: string | null) {
         const params = new URLSearchParams(location.search)

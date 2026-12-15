@@ -222,6 +222,61 @@ for (const scheme of SCHEMES) {
             await scan(page, `views-${scheme}`, testInfo)
         })
 
+        test('the dashboard, at rest and being changed, wide and at phone width', async ({ page, context, baseURL }, testInfo) => {
+            const { account, world } = await seeded(context, baseURL!)
+            const milestone = await account.api.POST('/api/v1/milestones', {
+                body: { project_id: world.projectId, name: 'Scanned milestone', target_date: '2027-01-14' },
+            })
+            const piece = (kind: 'count' | 'list' | 'milestone' | 'progress' | 'pin', more: object = {}) => ({ id: crypto.randomUUID(), kind, ...more })
+            const changed = await account.api.POST('/api/v1/dashboard/changes', {
+                body: {
+                    changes: [
+                        {
+                            do: 'add_project',
+                            project_id: world.projectId,
+                            hue: 'violet',
+                            symbol: 'leaf.fill',
+                            pieces: [
+                                piece('list', { status_id: world.statusIds[0] }),
+                                piece('milestone', { milestone_id: milestone.data!.id }),
+                                piece('count', { status_id: world.statusIds[0] }),
+                            ],
+                        },
+                    ],
+                },
+            })
+            expect(changed.response.ok).toBe(true)
+
+            await page.goto('/')
+            const box = page.getByRole('region', { name: world.projectName })
+            await expect(box.getByRole('link', { name: /tickets? in / })).toBeVisible()
+            await connectionIs(page, 'Connected')
+            await scan(page, `dashboard-${scheme}`, testInfo)
+
+            await box.getByRole('button', { name: `Add or change pieces in ${world.projectName}` }).click()
+            await expect(page.getByRole('dialog', { name: `Add to ${world.projectName}` })).toBeVisible()
+            await scan(page, `dashboard-editing-${scheme}`, testInfo)
+            await box.getByRole('button', { name: 'Choose what the ticket count shows' }).click()
+            await expect(page.getByRole('dialog', { name: 'Which status?' })).toBeVisible()
+            await scan(page, `dashboard-status-${scheme}`, testInfo)
+            await page.getByRole('button', { name: 'Back to the pieces' }).click()
+            await page.getByRole('button', { name: /Color and icon/ }).click()
+            await expect(page.getByRole('dialog', { name: 'Color and icon' })).toBeVisible()
+            await scan(page, `dashboard-look-${scheme}`, testInfo)
+            await page.getByRole('button', { name: 'Back to the pieces' }).click()
+            await page.getByRole('button', { name: /Pin an item/ }).click()
+            await expect(page.getByRole('dialog', { name: 'Pin what?' })).toBeVisible()
+            await scan(page, `dashboard-pin-${scheme}`, testInfo)
+
+            await page.setViewportSize({ width: 375, height: 812 })
+            await page.keyboard.press('Escape')
+            await expect(page.getByRole('dialog')).toHaveCount(0)
+            await scan(page, `dashboard-phone-${scheme}`, testInfo)
+            await page.getByRole('button', { name: `Add or change pieces in ${world.projectName}` }).click()
+            await expect(page.getByRole('dialog', { name: `Add to ${world.projectName}` })).toBeVisible()
+            await scan(page, `dashboard-phone-editing-${scheme}`, testInfo)
+        })
+
         test('the conflict panel', async ({ page, context, baseURL }, testInfo) => {
             await aConflict(page, context, baseURL!)
             await scan(page, `conflict-panel-${scheme}`, testInfo)

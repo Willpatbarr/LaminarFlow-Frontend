@@ -43,7 +43,7 @@ afterEach(async () => {
 
 describe('without ticket:write', () => {
     it('disables the list controls and says why', async () => {
-        await open('/', ['ticket:read'])
+        await open('/tickets', ['ticket:read'])
         await screen.findByRole('link', { name: /Write the outbox/ })
 
         for (const name of ['New ticket', /^Edit/, /^Archive/]) {
@@ -68,7 +68,7 @@ describe('without ticket:write', () => {
     })
 
     it('offers no "New epic" style shortcuts in the side nav', async () => {
-        await open('/', ['ticket:read'])
+        await open('/tickets', ['ticket:read'])
         await screen.findByRole('link', { name: /Write the outbox/ })
 
         expect(screen.queryByRole('button', { name: /^New (epic|sprint|milestone)/ })).not.toBeInTheDocument()
@@ -77,7 +77,7 @@ describe('without ticket:write', () => {
 
 describe('with every permission', () => {
     it('leaves the controls enabled', async () => {
-        await open('/', ALL_PERMISSIONS)
+        await open('/tickets', ALL_PERMISSIONS)
         await screen.findByRole('link', { name: /Write the outbox/ })
 
         expect(screen.getByRole('button', { name: 'New ticket' })).toBeEnabled()

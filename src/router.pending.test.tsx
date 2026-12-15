@@ -36,13 +36,13 @@ it('renders the shell in its loading state, not the login screen, until /auth/me
     expect(within(rail).queryByRole('link')).not.toBeInTheDocument()
     expect(within(rail).queryByRole('button', { name: 'Log out' })).not.toBeInTheDocument()
 
-    // The routed page is in its own loading state: exactly one status in the
-    // main area, and no tickets, no ticket links, no "new ticket" to press.
+    // The routed page (the dashboard) is in its own loading state: exactly one
+    // status in the main area, and no boxes, no links, no "Add a project" to press.
     const main = within(screen.getByRole('main'))
-    expect(main.getByRole('status')).toHaveTextContent('Loading tickets')
+    expect(main.getByRole('status')).toHaveTextContent('Loading the dashboard')
     expect(main.getAllByRole('status')).toHaveLength(1)
     expect(main.queryByRole('link')).not.toBeInTheDocument()
-    expect(main.getByRole('button', { name: 'New ticket' })).toBeDisabled()
+    expect(main.queryByRole('button', { name: 'Add a project' })).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Sign in' })).not.toBeInTheDocument()
     expect(history.get()).toBe('/')
 
@@ -64,6 +64,6 @@ it('renders the shell in its loading state, not the login screen, until /auth/me
     expect(await screen.findByText('Ada Lovelace')).toBeInTheDocument()
     expect(rail).not.toHaveAttribute('aria-busy')
     expect(screen.getByRole('link', { name: 'Tickets' })).toBeInTheDocument()
-    expect(await screen.findByRole('heading', { name: 'Tickets' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Dashboard' })).toBeInTheDocument()
     expect(history.get()).toBe('/')
 })

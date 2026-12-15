@@ -49,7 +49,7 @@ const tagged = ticket({ id: 't-1', version: 3, title: 'Tagged', label_ids: ['l-1
 
 describe('label chips', () => {
     it('show on a list row, by name, and not for an id the team no longer has', async () => {
-        await open('/', listRoutes([{ ...tagged, label_ids: ['l-1', 'l-2', 'l-gone'] }], [], [], { labels: [BUG, UI] }))
+        await open('/tickets', listRoutes([{ ...tagged, label_ids: ['l-1', 'l-2', 'l-gone'] }], [], [], { labels: [BUG, UI] }))
         const row = (await screen.findByRole('link', { name: /Tagged/ })).closest('li')!
         const chips = within(row).getByRole('list', { name: 'Labels' })
         expect(within(chips).getAllByRole('listitem').map((chip) => chip.textContent)).toEqual(['bug', 'ui'])

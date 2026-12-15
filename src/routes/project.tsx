@@ -38,7 +38,7 @@ export function ProjectPage(props: { tab?: 'tickets' | 'documents' }) {
             fallback={
                 <PageLayout title={<h1 class="t-screen-title">Project not found</h1>}>
                     <p class="t-body">
-                        This account has no such project. <a href="/">Back to tickets</a>
+                        This account has no such project. <a href="/tickets">Back to tickets</a>
                     </p>
                 </PageLayout>
             }

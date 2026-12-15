@@ -185,7 +185,7 @@ describe('a failure that is not about a field', () => {
 
 describe('the list', () => {
     it('marks a refused row and links it to its ticket page', async () => {
-        await openApp('/', {
+        await openApp('/tickets', {
             ...listRoutes([ticket({ id: 't-1', title: 'Refused' }), ticket({ id: 't-2', title: 'Fine' })]),
             'PUT /api/v1/tickets/t-1': () => problem(403, 'forbidden'),
         })

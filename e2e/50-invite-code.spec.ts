@@ -20,6 +20,8 @@ test('a code given by a team owner lets a new account in, and nobody else', asyn
     await page.getByLabel('Team name').fill(teamName)
     await page.getByLabel('Project name').fill(projectName)
     await page.getByRole('button', { name: 'Create team and project' }).click()
+    await expect(page.getByRole('heading', { name: 'Dashboard', level: 1 })).toBeVisible()
+    await page.goto('/tickets')
     await expect(page.getByText(`No tickets in ${projectName} yet`)).toBeVisible()
 
     const teams = (await alice.api.POST('/api/v1/teams/list', { body: { limit: 50 } })).data!.items!

@@ -1,4 +1,9 @@
+import { useLocation, useNavigate } from '@solidjs/router'
+import { createEffect, Show } from 'solid-js'
+
 import { session } from '@/features/auth'
+import { Dashboard } from '@/features/dashboard/components/Dashboard'
+import { FirstRunSetup } from '@/features/tickets/components/FirstRunSetup'
 import { TicketList } from '@/features/tickets/components/TicketList'
 
 import { viewer } from './viewer'
@@ -10,7 +15,34 @@ import { usePageTitle } from './pageTitle'
 // While the session is `unknown` the layout renders its children (see
 // AppLayout), so each page says for itself that it is waiting: the list draws
 // its own placeholder rather than the layout guessing which page this is.
+
+/** `/`: the dashboard, the first page (LFW-2). The ticket list was here before it, and
+ *  its view lives in the query string: an old link to `/?…` lands on `/tickets?…` with
+ *  everything it carried. The dashboard itself has no query of its own. */
 export function HomePage() {
+    const location = useLocation()
+    const navigate = useNavigate()
+    const old = () => location.search !== '' && location.search !== '?'
+    createEffect(
+        () => (old() ? `/tickets${location.search}${location.hash}` : null),
+        (to) => {
+            if (to) navigate(to, { replace: true })
+        },
+    )
+    usePageTitle(() => (old() ? 'Tickets' : 'Dashboard'))
+    return (
+        <Show when={!old()}>
+            <Dashboard
+                accountId={session.me?.account_id ?? ''}
+                loading={session.status === 'unknown'}
+                setup={() => <FirstRunSetup viewer={viewer()} />}
+            />
+        </Show>
+    )
+}
+
+/** `/tickets`: the ticket list. */
+export function TicketsPage() {
     usePageTitle(() => 'Tickets')
     return <TicketList viewer={viewer()} loading={session.status === 'unknown'} />
 }

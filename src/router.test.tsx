@@ -88,7 +88,7 @@ describe('protected routes', () => {
         })
         await signIn()
 
-        expect(await screen.findByRole('heading', { name: 'Tickets' })).toBeInTheDocument()
+        expect(await screen.findByRole('heading', { name: 'Dashboard' })).toBeInTheDocument()
         expect(history.get()).toBe('/')
     })
 
@@ -102,7 +102,7 @@ describe('protected routes', () => {
         })
         await signIn()
 
-        await screen.findByRole('heading', { name: 'Tickets' })
+        await screen.findByRole('heading', { name: 'Dashboard' })
         expect(history.get()).toBe('/')
     })
 
@@ -121,7 +121,7 @@ describe('login screens when already signed in', () => {
     it('send /login to home', async () => {
         const history = mount('/login')
 
-        expect(await screen.findByRole('heading', { name: 'Tickets' })).toBeInTheDocument()
+        expect(await screen.findByRole('heading', { name: 'Dashboard' })).toBeInTheDocument()
         expect(history.get()).toBe('/')
     })
 
@@ -135,7 +135,7 @@ describe('login screens when already signed in', () => {
     it('send /signup to home, and refuse an off-site returnTo there too', async () => {
         const history = mount('/signup?returnTo=https%3A%2F%2Fevil.example')
 
-        expect(await screen.findByRole('heading', { name: 'Tickets' })).toBeInTheDocument()
+        expect(await screen.findByRole('heading', { name: 'Dashboard' })).toBeInTheDocument()
         expect(history.get()).toBe('/')
     })
 })
@@ -146,10 +146,10 @@ describe('app shell', () => {
     it('shows the signed-in user and a link to every section', async () => {
         mount('/')
 
-        await screen.findByRole('heading', { name: 'Tickets' })
+        await screen.findByRole('heading', { name: 'Dashboard' })
         const nav = screen.getByRole('navigation', { name: 'Main' })
         expect(screen.getByText('Ada Lovelace')).toBeInTheDocument()
-        expect(nav.querySelectorAll('a')).toHaveLength(7)
+        expect(nav.querySelectorAll('a')).toHaveLength(8)
         expect(within(nav).queryByRole('link', { name: 'API tokens' })).toBeNull()
         expect(screen.getByRole('link', { name: 'Needs my review' })).toHaveAttribute('href', '/reviews')
         expect(screen.getByRole('link', { name: 'Epics' })).toHaveAttribute('href', '/epics')
@@ -157,8 +157,12 @@ describe('app shell', () => {
         expect(screen.getByRole('link', { name: 'Milestones' })).toHaveAttribute('href', '/milestones')
         expect(screen.getByRole('link', { name: 'Documents' })).toHaveAttribute('href', '/documents')
         expect(screen.getByRole('link', { name: 'Views' })).toHaveAttribute('href', '/views')
-        expect(screen.getByRole('link', { name: 'Tickets' })).toHaveAttribute('href', '/')
-        expect(screen.getByRole('link', { name: 'Tickets' })).toHaveAttribute('aria-current', 'page')
+        expect(screen.getByRole('link', { name: 'Tickets' })).toHaveAttribute('href', '/tickets')
+        expect(screen.getByRole('link', { name: 'Dashboard' })).toHaveAttribute('href', '/')
+        expect(screen.getByRole('link', { name: 'Dashboard' })).toHaveAttribute('aria-current', 'page')
+        expect(screen.getByRole('link', { name: 'Tickets' })).not.toHaveAttribute('aria-current')
+        // The dashboard is first, as in the Swift app.
+        expect(nav.querySelector('a')).toHaveAttribute('href', '/')
     })
 })
 
@@ -189,7 +193,7 @@ describe('logout', () => {
 
     it('clears the session and lands on login', async () => {
         const history = mount('/')
-        await screen.findByRole('heading', { name: 'Tickets' })
+        await screen.findByRole('heading', { name: 'Dashboard' })
         stubFetch({ 'POST /api/v1/auth/logout': () => new Response(null, { status: 204 }) })
 
         await userEvent.setup().click(screen.getByRole('button', { name: 'Log out' }))

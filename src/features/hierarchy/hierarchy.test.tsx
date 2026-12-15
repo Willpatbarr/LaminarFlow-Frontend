@@ -374,7 +374,7 @@ describe('the sidebar', () => {
     it('links to the three pages and makes any of them', async () => {
         const posts: unknown[] = []
         await open(
-            '/',
+            '/tickets',
             everything({
                 'POST /api/v1/milestones': async (request) => {
                     const body = await bodyOf(request)

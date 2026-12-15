@@ -23,6 +23,7 @@ import { hintFor, installShortcutListener, ShortcutHelp, useScope, useShortcut }
 import { NewTicketDialog } from '@/features/tickets/components/NewTicketDialog'
 import { FirstRunSetup } from '@/features/tickets/components/FirstRunSetup'
 import { JoinTeamDialog } from '@/features/teams/JoinTeamDialog'
+import { DashboardRemovedToast } from '@/features/dashboard/components/RemovedToast'
 import { JoinedTeamToast } from '@/features/teams/JoinedTeamToast'
 import { NoTeamScreen } from '@/features/teams/NoTeamScreen'
 import { ToastOverflow } from '@/components/ui/ToastOverflow'
@@ -42,7 +43,8 @@ import { useRekeyRoute } from './rekey'
 
 // Only destinations that exist. Each new screen adds its line here.
 const LINKS: SideNavLink[] = [
-    { label: 'Tickets', href: '/', icon: 'list' },
+    { label: 'Dashboard', href: '/', icon: 'dashboard' },
+    { label: 'Tickets', href: '/tickets', icon: 'list' },
     { label: 'Epics', href: '/epics', icon: 'epic' },
     { label: 'Sprints', href: '/sprints', icon: 'sprint' },
     { label: 'Milestones', href: '/milestones', icon: 'milestone' },
@@ -141,7 +143,11 @@ export function AppLayout(props: RouteSectionProps) {
             if (previous !== undefined && ids !== previous && ids !== '') refreshMembers()
         },
     )
-    const HINTS: Record<string, 'nav.tickets' | 'nav.documents'> = { '/': 'nav.tickets', '/documents': 'nav.documents' }
+    const HINTS: Record<string, 'nav.dashboard' | 'nav.tickets' | 'nav.documents'> = {
+        '/': 'nav.dashboard',
+        '/tickets': 'nav.tickets',
+        '/documents': 'nav.documents',
+    }
     const links = createMemo(() =>
         noTeam() ? NO_TEAM_LINKS : LINKS.map((link) => {
             const hint = HINTS[link.href] ? hintFor(HINTS[link.href]) : undefined
@@ -218,7 +224,8 @@ export function AppLayout(props: RouteSectionProps) {
     // Shortcuts that belong to the shell. `C` is the fallback anywhere; the
     // ticket list binds its own, which wins while it is on screen.
     useShortcut('help.open', () => setHelping(true))
-    useShortcut('nav.tickets', () => navigate('/'))
+    useShortcut('nav.dashboard', () => navigate('/'))
+    useShortcut('nav.tickets', () => navigate('/tickets'))
     useShortcut('nav.documents', () => navigate('/documents'))
     useShortcut('nav.settings', () => navigate('/settings'))
     useShortcut(
@@ -239,7 +246,10 @@ export function AppLayout(props: RouteSectionProps) {
     const pageTitle = () => {
         const path = location.pathname
         if (teamless()) return 'Join a team'
-        const link = LINKS.filter((l) => (l.href === '/' ? path === '/' : path === l.href || path.startsWith(`${l.href}/`))).sort(
+        // `/` and `/tickets` own only themselves: `/tickets/:id` is one ticket, not the list.
+        const link = LINKS.filter((l) =>
+            l.href === '/' || l.href === '/tickets' ? path === l.href : path === l.href || path.startsWith(`${l.href}/`),
+        ).sort(
             (a, b) => b.href.length - a.href.length,
         )[0]
         if (link) return link.label
@@ -379,6 +389,7 @@ export function AppLayout(props: RouteSectionProps) {
                         <MadeAspectToast />
                         <MentionLinkToast />
                         <JoinedTeamToast />
+                        <DashboardRemovedToast />
                         <ToastOverflow />
                     </Show>
                 }

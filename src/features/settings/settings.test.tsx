@@ -68,7 +68,7 @@ describe('the Settings page', () => {
 
 describe('the Settings button', () => {
     it('is in the rail with its key, marks the page it is on, and API tokens is not in the main nav', async () => {
-        await open('/')
+        await open('/tickets')
         const main = await screen.findByRole('navigation', { name: 'Main' })
         expect(within(main).queryByRole('link', { name: 'API tokens' })).toBeNull()
         const button = screen.getByRole('link', { name: 'Settings' })
@@ -83,7 +83,7 @@ describe('the Settings button', () => {
     })
 
     it('G then S goes to settings', async () => {
-        const history = await open('/')
+        const history = await open('/tickets')
         await screen.findByRole('link', { name: 'Settings' })
         await user().keyboard('gs')
         await waitFor(() => expect(history.get()).toBe('/settings'))
@@ -92,7 +92,7 @@ describe('the Settings button', () => {
 
 describe('the account menu', () => {
     it('opens from the profile, lists its items, and Settings goes to /settings', async () => {
-        const history = await open('/')
+        const history = await open('/tickets')
         const trigger = await screen.findByRole('button', { name: 'Account menu' })
         expect(trigger).toHaveAttribute('aria-expanded', 'false')
         await user().click(trigger)
@@ -109,7 +109,7 @@ describe('the account menu', () => {
     })
 
     it('moves with the arrow keys, and Esc closes it and returns focus to the profile', async () => {
-        await open('/')
+        await open('/tickets')
         const trigger = await screen.findByRole('button', { name: 'Account menu' })
         await user().click(trigger)
         const menu = screen.getByRole('menu', { name: 'Account menu' })
@@ -125,7 +125,7 @@ describe('the account menu', () => {
     })
 
     it('Log out in the menu logs out', async () => {
-        const history = await open('/')
+        const history = await open('/tickets')
         await user().click(await screen.findByRole('button', { name: 'Account menu' }))
         await user().click(screen.getByRole('menuitem', { name: 'Log out' }))
         await waitFor(() => expect(history.get()).toBe('/login'))

@@ -24,8 +24,12 @@ test('signing up lands in the app, and still there after a reload', async ({ pag
     await page.getByLabel('Project name').fill(projectName)
     await page.getByRole('button', { name: 'Create team and project' }).click()
 
-    await expect(page.getByRole('heading', { name: 'Tickets', level: 1 })).toBeVisible()
+    // The first page is the dashboard (LFW-2): empty until the person puts a project on it.
+    await expect(page.getByRole('heading', { name: 'Dashboard', level: 1 })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Add a project' })).toBeVisible()
+    await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: /^Tickets/ }).click()
     await expect(page.getByText(`No tickets in ${projectName} yet`)).toBeVisible()
+    await page.goto('/')
 
     // The session cookie is `__Host-` and `Secure`; this proves the browser
     // kept it on plain http, which a mocked /auth/me could never tell us.

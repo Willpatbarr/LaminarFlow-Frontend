@@ -61,7 +61,7 @@ export function ViewsPage() {
                             <p class="t-body">
                                 To make one, open the ticket list or a board, set it up, then choose “Save view”.
                             </p>
-                            <a class="button button--secondary views-empty__link" href="/">
+                            <a class="button button--secondary views-empty__link" href="/tickets">
                                 Go to tickets
                             </a>
                         </div>

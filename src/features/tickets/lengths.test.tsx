@@ -193,7 +193,7 @@ describe('the description on the ticket page', () => {
 describe('the New ticket dialog', () => {
     async function openDialog() {
         const created: { key: string | null; body: Record<string, unknown> }[] = []
-        await openApp('/', {
+        await openApp('/tickets', {
             ...listRoutes([]),
             'POST /api/v1/tickets': async (request) => {
                 const body = await bodyOf(request)
@@ -246,7 +246,7 @@ describe('first-run setup', () => {
     const none = () => page([])
 
     function setup() {
-        return openApp('/', {
+        return openApp('/tickets', {
             'POST /api/v1/teams/list': none,
             'POST /api/v1/projects/list': none,
             'POST /api/v1/tickets/list': none,
@@ -282,7 +282,7 @@ describe('first-run setup', () => {
 
     it("still shows the server's refusal of a name at that name", async () => {
         let teams = 0
-        await openApp('/', {
+        await openApp('/tickets', {
             'POST /api/v1/teams/list': none,
             'POST /api/v1/projects/list': none,
             'POST /api/v1/tickets/list': none,
@@ -313,7 +313,7 @@ describe('first-run setup', () => {
     })
 
     it('puts a refused project name on the project', async () => {
-        await openApp('/', {
+        await openApp('/tickets', {
             'POST /api/v1/teams/list': none,
             'POST /api/v1/projects/list': none,
             'POST /api/v1/tickets/list': none,

@@ -17,7 +17,7 @@ export function NotFoundPage() {
             <section>
                 <h1 class="t-page-title">Page not found</h1>
                 <p class="t-body">
-                    There is nothing at this address. <a href="/">Back to tickets</a>
+                    There is nothing at this address. <a href="/tickets">Back to tickets</a>
                 </p>
             </section>
         </Show>

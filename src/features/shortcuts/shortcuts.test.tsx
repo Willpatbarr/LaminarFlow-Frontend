@@ -29,7 +29,7 @@ afterEach(async () => {
 const READ_ONLY = { ...ME_BODY, account_id: ME, permissions: ALL_PERMISSIONS.filter((p) => p !== 'ticket:write') }
 
 async function list(me: object = ME_BODY) {
-    const history = await openApp('/', listRoutes([ticket({ id: 't-1', title: 'One' }), ticket({ id: 't-2', title: 'Two' })]), me)
+    const history = await openApp('/tickets', listRoutes([ticket({ id: 't-1', title: 'One' }), ticket({ id: 't-2', title: 'Two' })]), me)
     const user = userEvent.setup()
     await screen.findByRole('link', { name: /One/ })
     await screen.findByRole('button', { name: /New ticket/ })
@@ -37,11 +37,13 @@ async function list(me: object = ME_BODY) {
 }
 
 describe('navigation', () => {
-    it('G then D goes to documents, G then T back to tickets', async () => {
+    it('G then D goes to documents, G then T back to tickets, G then H to the dashboard', async () => {
         const { history, user } = await list()
         await user.keyboard('gd')
         await waitFor(() => expect(history.get()).toBe('/documents'))
         await user.keyboard('gt')
+        await waitFor(() => expect(history.get()).toBe('/tickets'))
+        await user.keyboard('gh')
         await waitFor(() => expect(history.get()).toBe('/'))
     })
 
@@ -51,7 +53,7 @@ describe('navigation', () => {
         await user.keyboard('g')
         await vi.advanceTimersByTimeAsync(CHORD_MS + 50)
         await user.keyboard('d')
-        expect(history.get()).toBe('/')
+        expect(history.get()).toBe('/tickets')
     })
 })
 
@@ -60,18 +62,18 @@ describe('where they do not fire', () => {
         const { history, user } = await list()
         await user.keyboard('{Control>}g{/Control}d')
         await user.keyboard('{Alt>}g{/Alt}d')
-        expect(history.get()).toBe('/')
+        expect(history.get()).toBe('/tickets')
 
         await user.keyboard('c')
         const dialog = await screen.findByRole('dialog', { name: 'New ticket' })
         await user.type(within(dialog).getByLabelText('Title'), 'gd?c')
         expect(within(dialog).getByLabelText('Title')).toHaveValue('gd?c')
-        expect(history.get()).toBe('/')
+        expect(history.get()).toBe('/tickets')
         expect(screen.getAllByRole('dialog')).toHaveLength(1)
         // Focus on the dialog itself rather than a field: still not the page's keys.
         within(dialog).getByRole('button', { name: 'Cancel' }).focus()
         await user.keyboard('gd?')
-        expect(history.get()).toBe('/')
+        expect(history.get()).toBe('/tickets')
         expect(screen.getAllByRole('dialog')).toHaveLength(1)
     })
 
@@ -83,7 +85,7 @@ describe('where they do not fire', () => {
         document.body.append(editable)
         editable.focus()
         await user.keyboard('gd?')
-        expect(history.get()).toBe('/')
+        expect(history.get()).toBe('/tickets')
         expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
         editable.remove()
     })

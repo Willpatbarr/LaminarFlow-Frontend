@@ -1,0 +1,812 @@
+/* The dashboard (LFW-2), after the Swift app's: a box per project with a thin border in
+ * its colour, hairline tiles, no shadows. A box's grid is two columns by four rows of
+ * 78px with 8px between, so every piece is always the same share of it. */
+
+.dash {
+  display: grid;
+  gap: var(--s-16);
+  min-width: 0;
+}
+
+.dash-area {
+  position: relative;
+  min-width: 0;
+}
+
+.dash-boxes {
+  display: grid;
+  gap: var(--s-16);
+  align-items: start;
+}
+
+.dash-boxes--loading {
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+}
+
+/* ── a box ─────────────────────────────────────────────────────────────── */
+
+.dash-box {
+  --dash-row: 78px;
+  --dash-gap: 8px;
+  min-width: 0;
+  padding: 4px 12px 12px;
+  border: 1px solid color-mix(in srgb, var(--box-hue) 65%, transparent);
+  border-radius: var(--r-panel);
+  /* Brought up under a phone's top bar, not behind it. */
+  scroll-margin-top: calc(var(--topbar-h, 0px) + var(--s-8));
+}
+
+.dash-box--editing {
+  /* Two pixels without moving anything: the second is an inset ring. */
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.dash-box__head {
+  display: flex;
+  align-items: center;
+  height: 42px;
+  color: var(--box-fg);
+}
+
+.dash-box__title {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  height: 100%;
+  color: inherit;
+  text-decoration: none;
+}
+
+.dash-box__title:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: var(--r-control);
+}
+
+.dash-box__icon {
+  flex: none;
+  width: 22px;
+}
+
+.dash-box__name {
+  margin: 0;
+  overflow: hidden;
+  font: 600 15.5px/1.2 var(--sans);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.dash-box__edit {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin-right: -6px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-control);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.dash-box__edit:hover {
+  background: color-mix(in srgb, var(--box-hue) var(--chip-alpha), transparent);
+}
+
+.dash-box__edit:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* ── the grid ──────────────────────────────────────────────────────────── */
+
+.dash-grid {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: repeat(4, var(--dash-row));
+  gap: var(--dash-gap);
+}
+
+.dash-grid__empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+
+.dash-cell {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+}
+
+.dash-cell__piece {
+  height: 100%;
+}
+
+.dash-cell__piece[inert] {
+  pointer-events: none;
+}
+
+.dash-cell--chosen .dash-cell__piece > * {
+  outline: 1.5px solid var(--accent);
+  outline-offset: -1.5px;
+}
+
+/* While the box is being changed each tile is dimmed under its own controls. */
+.dash-cell__veil {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-card);
+  background: color-mix(in srgb, var(--bg-base) 60%, transparent);
+}
+
+.dash-controls {
+  display: flex;
+  padding: 2px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-card);
+  background: var(--bg-overlay);
+}
+
+.dash-controls__button {
+  display: grid;
+  place-items: center;
+  min-width: 30px;
+  min-height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-control);
+  background: transparent;
+  color: var(--text-1);
+  cursor: pointer;
+}
+
+.dash-controls__button:hover:not(:disabled) {
+  background: var(--row-hover);
+}
+
+.dash-controls__button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.dash-controls__button:disabled {
+  color: var(--disabled-fg);
+  cursor: not-allowed;
+}
+
+/* ── tiles ─────────────────────────────────────────────────────────────── */
+
+.dash-tile {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  background: var(--bg-raised);
+  color: var(--text-1);
+  text-decoration: none;
+}
+
+.dash-tile--filled {
+  background: linear-gradient(color-mix(in srgb, var(--tile-fill) 20%, transparent), color-mix(in srgb, var(--tile-fill) 20%, transparent)),
+    var(--bg-raised);
+}
+
+.dash-tile:hover,
+.dash-tile:active {
+  border-color: var(--border-strong);
+  color: var(--text-1);
+}
+
+/* The page's link colours are not a tile's: a tile keeps its own under the pointer. */
+.dash-box__title:hover,
+.dash-box__title:active {
+  color: inherit;
+}
+
+.dash-count:hover,
+.dash-count:active,
+.dash-list__head:hover,
+.dash-list__head:active {
+  color: var(--tile-fg);
+}
+
+.dash-tile:focus-visible,
+.dash-list__head:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.dash-gone {
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  height: 100%;
+  padding: 0 var(--s-8);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--r-card);
+  color: var(--text-3);
+  font: 400 13px/1.3 var(--sans);
+  text-align: center;
+}
+
+.dash-status-mark {
+  box-sizing: border-box;
+  flex: none;
+  border-radius: 50%;
+}
+
+/* Ticket count: the whole tile in the status colour, a big number, the name under it. */
+.dash-count {
+  justify-content: space-between;
+  padding: 7px 12px;
+  color: var(--tile-fg);
+}
+
+.dash-count__number {
+  overflow: hidden;
+  font: 600 29px/1.15 var(--sans);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.dash-count__name {
+  display: -webkit-box;
+  overflow: hidden;
+  font: 600 12.5px/1.25 var(--sans);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+/* Ticket list: status and total on top, then three tickets, each its own tile. */
+.dash-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  height: 100%;
+  min-width: 0;
+}
+
+.dash-list__head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+  height: 22px;
+  padding: 0 3px;
+  border-radius: var(--r-control);
+  color: var(--tile-fg);
+  font: 600 13px/1 var(--sans);
+  text-decoration: none;
+}
+
+.dash-list__name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.dash-list__total {
+  font-variant-numeric: tabular-nums;
+}
+
+.dash-list__row {
+  flex: none;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  height: 40px;
+  padding: 0 12px;
+}
+
+.dash-list__id {
+  flex: none;
+  color: var(--text-2);
+  font: 600 12px/1 var(--mono);
+}
+
+.dash-list__title {
+  min-width: 0;
+  overflow: hidden;
+  font: 500 13.5px/1.2 var(--sans);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.dash-list__empty {
+  flex: 1;
+  height: auto;
+}
+
+/* Milestone: on the project's colour, flag and name, what is left and the date below. */
+.dash-milestone {
+  justify-content: space-between;
+  padding: 9px 12px;
+}
+
+.dash-milestone__name {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  font: 600 15px/1.25 var(--sans);
+}
+
+.dash-milestone__name > span {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.dash-milestone__flag {
+  flex: none;
+  align-self: center;
+  color: var(--tile-fg);
+}
+
+.dash-milestone__foot {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--s-8);
+  color: var(--tile-fg);
+  font: 600 13px/1.2 var(--sans);
+  white-space: nowrap;
+}
+
+/* Progress: name and "5 of 22" on top, a thick bar with the percentage at its end. */
+.dash-progress {
+  justify-content: space-between;
+  padding: 10px 12px;
+}
+
+.dash-progress__top,
+.dash-progress__bottom {
+  display: flex;
+  align-items: center;
+  gap: var(--s-12);
+  min-width: 0;
+}
+
+.dash-progress__name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font: 600 14px/1.2 var(--sans);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.dash-progress__count {
+  flex: none;
+  color: var(--text-2);
+  font: 400 13px/1 var(--sans);
+}
+
+.dash-progress__bar {
+  position: relative;
+  flex: 1;
+  height: 24px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--tile-fill) 20%, transparent);
+}
+
+.dash-progress__bar > span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--tile-fill);
+  transition: width 200ms ease-out;
+}
+
+.dash-progress__percent {
+  flex: none;
+  font: 600 18px/1 var(--sans);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Pinned item: icon, small grey type (or a ticket's id), the name on up to two lines. */
+.dash-pin {
+  justify-content: space-between;
+  padding: 8px 12px;
+}
+
+.dash-pin__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-6);
+  height: 18px;
+}
+
+.dash-pin__icon {
+  flex: none;
+  color: var(--tile-fg);
+}
+
+.dash-pin__tag {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-2);
+  font: 400 12px/1 var(--sans);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.dash-pin__title {
+  display: -webkit-box;
+  overflow: hidden;
+  font: 600 13px/1.25 var(--sans);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dash-progress__bar > span {
+    transition: none;
+  }
+}
+
+/* ── adding a project ──────────────────────────────────────────────────── */
+
+.dash-add {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s-12);
+  /* The grid, the header and the box's padding: as tall as a box. */
+  height: calc(4 * 78px + 3 * 8px + 42px + 4px + 12px + 2px);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--r-panel);
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.dash-add:hover {
+  border-color: var(--text-3);
+  color: var(--text-1);
+}
+
+.dash-add:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.dash-add__words {
+  font: 600 16px/22px var(--sans);
+}
+
+/* ── the panel ─────────────────────────────────────────────────────────── */
+
+.dash-panel {
+  position: absolute;
+  top: 0;
+  z-index: 4;
+  box-sizing: border-box;
+  width: 340px;
+  max-width: 100%;
+  padding: var(--s-16);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-panel);
+  background: var(--bg-overlay);
+}
+
+.dash-panel--start {
+  left: 0;
+}
+
+.dash-panel--end {
+  right: 0;
+}
+
+/* At phone width: a sheet along the bottom, full width, that leaves what is above usable. */
+.dash-panel--sheet {
+  position: fixed;
+  top: auto;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 9;
+  display: flex;
+  flex-direction: column;
+  width: auto;
+  max-width: none;
+  max-height: 55dvh;
+  padding: var(--s-8) var(--s-16) var(--s-16);
+  overflow-y: auto;
+  border-right: 0;
+  border-bottom: 0;
+  border-left: 0;
+  border-radius: var(--r-panel) var(--r-panel) 0 0;
+}
+
+.dash-area--sheet {
+  /* Room to scroll the last box up above the sheet. */
+  padding-bottom: 55dvh;
+}
+
+.dash-panel__inner {
+  display: grid;
+  gap: var(--s-12);
+}
+
+.dash-panel__heading {
+  display: flex;
+  align-items: center;
+  gap: var(--s-6);
+}
+
+.dash-panel__title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--text-1);
+  font: 600 15px/1.3 var(--sans);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.dash-panel__title:focus {
+  outline: none;
+}
+
+.dash-panel__rows {
+  display: grid;
+  gap: var(--s-8);
+}
+
+.dash-panel__scroll {
+  max-height: 440px;
+  overflow-y: auto;
+}
+
+.dash-panel__scroll--pins {
+  max-height: 380px;
+}
+
+.dash-panel__note {
+  margin: 0;
+  color: var(--text-2);
+  font: 400 13.5px/22px var(--sans);
+}
+
+.dash-panel__foot {
+  display: flex;
+  align-items: center;
+  gap: var(--s-4);
+  padding-top: var(--s-12);
+  border-top: 1px solid var(--border);
+}
+
+.dash-panel__spacer {
+  flex: 1;
+}
+
+.dash-panel__pin,
+.dash-panel__link {
+  display: grid;
+  gap: var(--s-8);
+}
+
+.dash-panel__buttons {
+  display: flex;
+  gap: var(--s-8);
+}
+
+.dash-icon-button,
+.dash-text-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s-6);
+  min-width: 30px;
+  min-height: 30px;
+  padding: 0 var(--s-6);
+  border: 0;
+  border-radius: var(--r-control);
+  background: transparent;
+  color: var(--text-2);
+  font: 500 13px/1 var(--sans);
+  cursor: pointer;
+}
+
+.dash-icon-button:hover:not(:disabled),
+.dash-text-button:hover {
+  background: var(--row-hover);
+  color: var(--text-1);
+}
+
+.dash-icon-button:focus-visible,
+.dash-text-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.dash-icon-button:disabled {
+  color: var(--disabled-fg);
+  cursor: not-allowed;
+}
+
+/* A choice in the panel. */
+.dash-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s-12);
+  width: 100%;
+  min-height: 42px;
+  padding: 0 var(--s-12);
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  background: var(--bg-raised);
+  color: var(--text-1);
+  text-align: left;
+  cursor: pointer;
+}
+
+.dash-row:hover:not(:disabled) {
+  border-color: var(--border-strong);
+}
+
+.dash-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.dash-row--selected {
+  border-color: var(--accent);
+  background: linear-gradient(var(--accent-tint), var(--accent-tint)), var(--bg-raised);
+}
+
+.dash-row:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.dash-row__icon {
+  flex: none;
+  color: var(--row-tint, var(--text-2));
+}
+
+.dash-row__title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font: 600 13.5px/1.2 var(--sans);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.dash-row__detail {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-2);
+  font: 400 13px/1.2 var(--sans);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.dash-row--whole .dash-row__detail {
+  flex: none;
+}
+
+.dash-shape {
+  display: grid;
+  flex: none;
+  grid-template-columns: repeat(2, 10px);
+  gap: 2px;
+}
+
+.dash-shape > span {
+  height: 5px;
+  border-radius: 1.5px;
+  background: var(--border-strong);
+}
+
+.dash-shape > .dash-shape__on {
+  background: var(--row-tint, var(--text-2));
+}
+
+/* Colour and icon. */
+.dash-look {
+  display: grid;
+  gap: var(--s-12);
+}
+
+.dash-look__hues {
+  display: flex;
+  justify-content: space-between;
+}
+
+.dash-look__hue {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 50%;
+  background: var(--swatch);
+  background-clip: content-box;
+  box-shadow: inset 0 0 0 2px var(--bg-overlay);
+  cursor: pointer;
+}
+
+.dash-look__hue[aria-checked='true'] {
+  border-color: var(--text-1);
+}
+
+.dash-look__hue:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.dash-look__icons {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: var(--s-8);
+}
+
+.dash-look__icon {
+  display: grid;
+  place-items: center;
+  min-height: 40px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  background: var(--bg-raised);
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.dash-look__icon[aria-checked='true'] {
+  border-color: var(--box-hue);
+  background: color-mix(in srgb, var(--box-hue) var(--chip-alpha), var(--bg-raised));
+  color: var(--box-fg);
+}
+
+.dash-look__icon:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* Touch: the controls on a tile and in the panel are big enough for a finger. */
+@media (pointer: coarse) {
+  .dash-controls__button,
+  .dash-icon-button,
+  .dash-box__edit {
+    min-width: var(--touch-target);
+    min-height: var(--touch-target);
+  }
+  .dash-controls__button {
+    min-height: 40px;
+  }
+  .dash-box__edit {
+    width: var(--touch-target);
+    height: var(--touch-target);
+  }
+  .dash-look__hue {
+    width: 36px;
+    height: 36px;
+  }
+}

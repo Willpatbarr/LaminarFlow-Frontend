@@ -378,7 +378,7 @@ describe('an archive that collided with an edit', () => {
 
         await waitFor(() => expect(sync.outbox).toEqual([]))
         expect(deletes).toHaveLength(2)
-        expect(opened.get()).toBe('/')
+        expect(opened.get()).toBe('/tickets')
         expect(sync.tickets).toEqual([])
     })
 })
@@ -390,7 +390,7 @@ describe('an inline edit in the list that lost to someone else\'s', () => {
                 () => conflictResponse('ticket_conflict', theirs({ description: 'Old words' })),
                 () => ok(ticket({ title: 'Mine', version: 6, updated_by: ME })),
             ],
-            { url: '/' },
+            { url: '/tickets' },
         )
         const user = userEvent.setup()
         await user.click(await screen.findByRole('button', { name: 'Edit Write the outbox' }))
@@ -427,7 +427,7 @@ describe('an inline edit while someone else changes the ticket', () => {
     const live = (row: Ticket) => ({ type: 'ticket.updated', ticket_id: row.id, version: row.version, actor_id: 'acc-sarah', at: row.updated_at, ticket: row })
 
     async function editWhileMoved(moved: Ticket, typed: string, answers: (() => Response)[]) {
-        const { puts } = await openConflicted(answers, { url: '/' })
+        const { puts } = await openConflicted(answers, { url: '/tickets' })
         const user = userEvent.setup()
         await user.click(await screen.findByRole('button', { name: 'Edit Write the outbox' }))
         FakeWebSocket.last.hello()
@@ -465,7 +465,7 @@ describe('an inline edit while someone else changes the ticket', () => {
 
 describe('the rest of the app', () => {
     it('counts conflicts in the indicator as decisions, and links to each ticket', async () => {
-        await openApp('/', {
+        await openApp('/tickets', {
             ...listRoutes([ticket({ id: 't-1', title: 'First' }), ticket({ id: 't-2', title: 'Second' })]),
             'PUT /api/v1/tickets/t-1': () => conflictResponse('ticket_conflict', theirs({ id: 't-1' })),
             'PUT /api/v1/tickets/t-2': () => conflictResponse('ticket_conflict', theirs({ id: 't-2' }), null),
@@ -488,7 +488,7 @@ describe('the rest of the app', () => {
     })
 
     it('says "1 change needs a decision" for one, and keeps a refusal apart from it', async () => {
-        await openApp('/', {
+        await openApp('/tickets', {
             ...listRoutes([ticket({ id: 't-1', title: 'First' }), ticket({ id: 't-2', title: 'Second' })]),
             'PUT /api/v1/tickets/t-1': () => conflictResponse('ticket_conflict', theirs({ id: 't-1' })),
             'PUT /api/v1/tickets/t-2': () =>
@@ -505,7 +505,7 @@ describe('the rest of the app', () => {
     })
 
     it('marks the list row as needing a decision, not as an error', async () => {
-        await openApp('/', {
+        await openApp('/tickets', {
             ...listRoutes([ticket()]),
             'PUT /api/v1/tickets/t-1': () => conflictResponse('ticket_conflict', theirs()),
         })
@@ -519,7 +519,7 @@ describe('the rest of the app', () => {
     })
 
     it('marks a ticket whose archive collided as a decision about the archive', async () => {
-        await openApp('/', {
+        await openApp('/tickets', {
             ...listRoutes([ticket()]),
             'DELETE /api/v1/tickets/t-1': () => conflictResponse('ticket_conflict', theirs()),
         })

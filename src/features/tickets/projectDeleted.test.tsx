@@ -68,7 +68,7 @@ async function opened(url: string) {
 
 describe('a project deleted elsewhere (LFS-86)', () => {
     it('takes its tickets and saved views out of the store', async () => {
-        const { remove } = await opened('/')
+        const { remove } = await opened('/tickets')
         await remove()
         expect(sync.tickets.map((t) => t.id)).toEqual(['t-2'])
         expect(sync.savedViews).toEqual([])
@@ -89,7 +89,7 @@ describe('a project deleted elsewhere (LFS-86)', () => {
     })
 
     it('says one of its views is not found', async () => {
-        const { remove, history } = await opened('/')
+        const { remove, history } = await opened('/tickets')
         await remove()
         history.set({ value: '/views/sv-1' })
         expect(await screen.findByRole('heading', { name: 'View not found' })).toBeInTheDocument()

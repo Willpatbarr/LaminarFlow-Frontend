@@ -84,7 +84,7 @@ const titles = () =>
 
 describe('the sidebar', () => {
     it('lists the team\'s saved views, marking the private ones', async () => {
-        await open('/', [MINE, TEAMS])
+        await open('/tickets', [MINE, TEAMS])
 
         const mine = await screen.findByRole('link', { name: 'My todo, private view' })
         expect(mine).toHaveAttribute('href', '/views/sv-mine')
@@ -94,7 +94,7 @@ describe('the sidebar', () => {
     })
 
     it('says there are none yet', async () => {
-        await open('/', [])
+        await open('/tickets', [])
 
         expect(await screen.findByText('No saved views yet')).toBeInTheDocument()
     })
@@ -107,7 +107,7 @@ describe('opening a view', () => {
         await screen.findByText(/Team todo/)
         await vi.waitFor(() => expect(history.get()).toContain('view=sv-team'))
         const params = new URLSearchParams(history.get().split('?')[1])
-        expect(history.get().startsWith('/?')).toBe(true)
+        expect(history.get().startsWith('/tickets?')).toBe(true)
         expect(JSON.parse(params.get('filter')!)).toEqual(TODO)
         expect(params.get('group')).toBe('epic')
         await screen.findByRole('region', { name: 'No epic' })
@@ -185,7 +185,7 @@ describe('a changed view', () => {
 describe('saving a view', () => {
     it('names it, makes it the team\'s, and sends the list setup', async () => {
         let body: unknown
-        const history = await open(`/?${new URLSearchParams({ filter: JSON.stringify(TODO), sort: 'title' })}`, [], {
+        const history = await open(`/tickets?${new URLSearchParams({ filter: JSON.stringify(TODO), sort: 'title' })}`, [], {
             'POST /api/v1/saved-views': async (request) => {
                 body = await bodyOf(request)
                 return ok(view({ id: 'sv-new', name: 'Fresh', config: (body as { config: unknown }).config }))
@@ -217,7 +217,7 @@ describe('saving a view', () => {
 
     it('is private unless the team is chosen, and refuses a blank name', async () => {
         let body: Record<string, unknown> = {}
-        await open('/', [], {
+        await open('/tickets', [], {
             'POST /api/v1/saved-views': async (request) => {
                 body = await bodyOf(request)
                 return ok(view({ id: 'sv-new', name: 'Mine', is_shared: false }))
@@ -293,7 +293,7 @@ describe('the Views page (LAM-165)', () => {
 
         expect(await screen.findByRole('heading', { name: 'No saved views yet', level: 2 })).toBeInTheDocument()
         expect(screen.getByText(/choose “Save view”/)).toBeInTheDocument()
-        expect(screen.getByRole('link', { name: 'Go to tickets' })).toHaveAttribute('href', '/')
+        expect(screen.getByRole('link', { name: 'Go to tickets' })).toHaveAttribute('href', '/tickets')
         expect(screen.queryByRole('list', { name: 'All views' })).not.toBeInTheDocument()
     })
 })

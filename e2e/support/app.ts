@@ -84,7 +84,7 @@ export async function listLoaded(page: Page) {
 
 /** The ticket list, showing this spec's own project. */
 export async function openProject(page: Page, world: World) {
-    await page.goto('/')
+    await page.goto('/tickets')
     await listLoaded(page)
     await page.getByLabel('Project', { exact: true }).selectOption({ label: world.projectName })
     await expect(page.getByLabel('Project', { exact: true })).toHaveValue(world.projectId)

@@ -26,7 +26,7 @@ afterEach(async () => {
 
 async function openDialog(gate?: Promise<unknown>) {
     const created: Record<string, unknown>[] = []
-    const history = await openApp('/', {
+    const history = await openApp('/tickets', {
         ...listRoutes([]),
         'POST /api/v1/tickets': async (request) => {
             const body = await bodyOf(request)
@@ -121,7 +121,7 @@ describe('Create more', () => {
         expect(within(dialog).getByLabelText('Description')).toHaveValue('')
         expect(status).toHaveValue('s-doing')
         expect(title).toHaveFocus()
-        expect(history.get()).toBe('/')
+        expect(history.get()).toBe('/tickets')
         expect(within(dialog).getByRole('status')).toHaveTextContent('Created “First”')
 
         await user.type(title, 'Second{Enter}')
