@@ -11,6 +11,7 @@ import { denial } from '@/features/auth'
 import {
     createFolder,
     deleteFolder,
+    folderById,
     foldersForProject,
     sync,
     updateDocument,
@@ -67,6 +68,21 @@ function setOpen(id: string, open: boolean) {
     } catch {
         // Not remembered: the tree still works.
     }
+}
+
+/** Opens a folder, and every folder it is inside, in its project's documents (a pinned
+ *  folder on the dashboard, LFW-2). The page that shows them, or null when it is gone. */
+export function revealFolder(id: string): string | null {
+    const folder = folderById(id)
+    if (!folder) return null
+    const seen = new Set<string>()
+    let next: DocFolder | undefined = folder
+    while (next && !seen.has(next.id)) {
+        seen.add(next.id)
+        setOpen(next.id, true)
+        next = next.parent_id ? folderById(next.parent_id) : undefined
+    }
+    return `/projects/${encodeURIComponent(folder.project_id)}/documents`
 }
 
 // ── moving ──────────────────────────────────────────────────────────────────
