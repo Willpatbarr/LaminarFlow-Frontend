@@ -1,5 +1,5 @@
 import { useLocation, useNavigate, type RouteSectionProps } from '@solidjs/router'
-import { createEffect, createMemo, createSignal, onSettled, Show, type ComponentProps } from 'solid-js'
+import { createEffect, createMemo, createSignal, onSettled, Show, untrack, type ComponentProps } from 'solid-js'
 
 import { AppShell } from '@/components/ui/AppShell'
 import { ConnectionIndicator } from '@/components/ui/ConnectionIndicator'
@@ -14,13 +14,17 @@ import { NewContextDialog } from '@/features/hierarchy/NewContextDialog'
 import { NewHierarchyDialog } from '@/features/hierarchy/NewHierarchyDialog'
 import { filteredProjectId } from '@/features/documents/projectFilter'
 import { KINDS, type Kind } from '@/features/hierarchy/kinds'
-import { clearMembers } from '@/features/members/members'
+import { clearMembers, refreshMembers } from '@/features/members/members'
 import { clearReviewFeed, loadNeedsMine, needsMine, pendingSignature } from '@/features/review/feed'
 import { useEditorLinks } from '@/features/links/editorLinks'
 import { CommandPalette } from '@/features/search/CommandPalette'
 import { openPalette } from '@/features/search/paletteState'
 import { hintFor, installShortcutListener, ShortcutHelp, useScope, useShortcut } from '@/features/shortcuts'
 import { NewTicketDialog } from '@/features/tickets/components/NewTicketDialog'
+import { FirstRunSetup } from '@/features/tickets/components/FirstRunSetup'
+import { JoinTeamDialog } from '@/features/teams/JoinTeamDialog'
+import { JoinedTeamToast } from '@/features/teams/JoinedTeamToast'
+import { NoTeamScreen } from '@/features/teams/NoTeamScreen'
 import { ToastOverflow } from '@/components/ui/ToastOverflow'
 import { MentionLinkToast } from '@/features/links/mentionOffer'
 import { MadeAspectToast } from '@/features/documents/components/MadeAspectToast'
@@ -30,8 +34,10 @@ import { CreatedTicketToast } from '@/features/tickets/components/CreatedTicketT
 import { LogoutConfirm } from '@/features/syncstatus/components/LogoutConfirm'
 import { PendingChanges } from '@/features/syncstatus/components/PendingChanges'
 import { SyncTroubleToast } from '@/features/syncstatus/components/SyncTroubleToast'
-import { boardById, boardsForProject, currentProject, pendingSummary, savedViewsForTeam, statusesForProject, sync, unsyncedCount } from '@/sync'
+import { boardById, boardsForProject, currentProject, needsSetup, pendingSummary, savedViewsForTeam, statusesForProject, sync, unsyncedCount } from '@/sync'
 
+import { usePageTitle } from './pageTitle'
+import { viewer } from './viewer'
 import { useRekeyRoute } from './rekey'
 
 // Only destinations that exist. Each new screen adds its line here.
@@ -44,6 +50,25 @@ const LINKS: SideNavLink[] = [
     { label: 'Needs my review', href: '/reviews', icon: 'review' },
     { label: 'Views', href: '/views', icon: 'views' },
 ]
+
+// With no team there is nothing but the account to see: only these pages are shown as they are.
+const TEAMLESS_PATHS = ['/settings', '/settings/tokens']
+
+// The one link the sidebar has while the account is in no team: back to where it can join one.
+const NO_TEAM_LINKS: SideNavLink[] = [{ label: 'Join a team', href: '/', icon: 'team' }]
+
+// Every team route, a deep link included, while the account is in no team (ADR 0009).
+// "Create a team" there is the first-run form: a team and its first project in one go.
+function NoTeamPage(props: { creating: boolean; onCreating: (creating: boolean) => void }) {
+    usePageTitle(() => 'Join a team')
+    return (
+        <NoTeamScreen
+            creating={props.creating}
+            onCreating={props.onCreating}
+            createForm={() => <FirstRunSetup viewer={viewer()} />}
+        />
+    )
+}
 
 // The layout every signed-in route renders inside; login and sign-up are
 // outside it. The guard wraps the whole shell so an anonymous user sees none
@@ -70,7 +95,15 @@ export function AppLayout(props: RouteSectionProps) {
     // The epic, sprint or milestone being made from the sidebar (LAM-105).
     const [making, setMaking] = createSignal<Kind | null>(null)
     // A team, or a project in the team in view, being made from the sidebar (LAM-199).
-    const [makingContext, setMakingContext] = createSignal<'team' | 'project' | null>(null)
+    const [makingContext, setMakingContextRaw] = createSignal<'team' | 'project' | null>(null)
+    // A first team lands on the tickets page, which asks for its first project.
+    let teamWasFirst = false
+    const setMakingContext = (kind: 'team' | 'project' | null) => {
+        if (kind === 'team') teamWasFirst = untrack(() => noTeam())
+        setMakingContextRaw(kind)
+    }
+    // "Join a team", beside "New team" (ADR 0009).
+    const [joining, setJoining] = createSignal(false)
     // The ticket being made from the search palette's command (LAM-115).
     const [creatingTicket, setCreatingTicket] = createSignal(false)
     // The keyboard shortcut sheet (`?`, LAM-124).
@@ -85,9 +118,32 @@ export function AppLayout(props: RouteSectionProps) {
             if (me && live) void loadNeedsMine(me)
         },
     )
+    // The server has answered and this account is in no team (ADR 0009): every page of a
+    // team's things is the no-team screen instead. Not while the list is still coming or
+    // failed - that is the pages' own loading and failure state.
+    const noTeam = () => sync.active && sync.loaded && sync.hydrated && sync.teams.length === 0
+    // "Create a team" on that screen opened the first-run form. It stays until there is a
+    // project too, so a project that failed after its team was made is retried in place.
+    const [firstRun, setFirstRun] = createSignal(false)
+    const teamless = () =>
+        !TEAMLESS_PATHS.includes(location.pathname) && (noTeam() || (firstRun() && sync.hydrated && needsSetup()))
+    createEffect(
+        () => sync.active && !needsSetup() && !noTeam(),
+        (done) => {
+            if (done) setFirstRun(false)
+        },
+    )
+    // A team joined (here, in another tab or on another device: `team.joined` lists everything
+    // again) brings new teammates: the names and pickers ask again.
+    createEffect(
+        () => sync.teams.map((team) => team.id).join(','),
+        (ids, previous) => {
+            if (previous !== undefined && ids !== previous && ids !== '') refreshMembers()
+        },
+    )
     const HINTS: Record<string, 'nav.tickets' | 'nav.documents'> = { '/': 'nav.tickets', '/documents': 'nav.documents' }
     const links = createMemo(() =>
-        LINKS.map((link) => {
+        noTeam() ? NO_TEAM_LINKS : LINKS.map((link) => {
             const hint = HINTS[link.href] ? hintFor(HINTS[link.href]) : undefined
             return link.href === '/reviews' && needsMine().length > 0
                 ? { ...link, note: String(needsMine().length) }
@@ -182,6 +238,7 @@ export function AppLayout(props: RouteSectionProps) {
     // path is under, else the project or saved view named in it.
     const pageTitle = () => {
         const path = location.pathname
+        if (teamless()) return 'Join a team'
         const link = LINKS.filter((l) => (l.href === '/' ? path === '/' : path === l.href || path.startsWith(`${l.href}/`))).sort(
             (a, b) => b.href.length - a.href.length,
         )[0]
@@ -229,10 +286,13 @@ export function AppLayout(props: RouteSectionProps) {
                       onClick: () => setMaking(kind),
                   }))
                 : []
-        if (teams().length > 0) {
+        if (sync.active && (teams().length > 0 || noTeam())) {
             for (const action of contextActions({ can, team: activeTeam(), offline: sync.connection === 'offline' })) {
                 items.push({ label: action.label, icon: action.icon, disabledReason: action.disabledReason, onClick: () => setMakingContext(action.kind) })
             }
+            // Joining needs a connection too, but the dialog says so itself; the button stays live.
+            // In no team the sidebar's one link is already the way to join.
+            if (!noTeam()) items.push({ label: 'Join a team', icon: 'key', plain: true, onClick: () => setJoining(true) })
         }
         return items.length > 0 ? items : undefined
     }
@@ -318,12 +378,13 @@ export function AppLayout(props: RouteSectionProps) {
                         <ReviewRequestedToast />
                         <MadeAspectToast />
                         <MentionLinkToast />
+                        <JoinedTeamToast />
                         <ToastOverflow />
                     </Show>
                 }
             >
                 <LeaveContext value={askToLeave}>
-                    <Show when={unreachable()} fallback={props.children}>
+                    <Show when={unreachable()} fallback={teamless() ? <NoTeamPage creating={firstRun()} onCreating={setFirstRun} /> : props.children}>
                         <SessionUnreachable />
                     </Show>
                 </LeaveContext>
@@ -351,15 +412,16 @@ export function AppLayout(props: RouteSectionProps) {
                     onClose={() => setMaking(null)}
                 />
             </Show>
-            <Show when={makingContext() === 'team' && activeTeam()}>
-                {(team) => (
-                    <NewContextDialog
-                        kind="team"
-                        workspaceId={team().workspace_id}
-                        onCreated={(id) => navigate(`/teams/${id}`)}
-                        onClose={() => setMakingContext(null)}
-                    />
-                )}
+            <Show when={makingContext() === 'team'}>
+                <NewContextDialog
+                    kind="team"
+                    workspaceId={activeTeam()?.workspace_id ?? session.me?.workspace_id ?? ''}
+                    onCreated={(id) => navigate(teamWasFirst ? '/' : `/teams/${id}`)}
+                    onClose={() => setMakingContext(null)}
+                />
+            </Show>
+            <Show when={joining()}>
+                <JoinTeamDialog onClose={() => setJoining(false)} />
             </Show>
             <Show when={makingContext() === 'project' && activeTeam()}>
                 {(team) => (

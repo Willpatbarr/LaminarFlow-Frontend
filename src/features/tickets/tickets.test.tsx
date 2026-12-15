@@ -510,6 +510,9 @@ describe('first-run setup', () => {
         })
         const user = userEvent.setup()
 
+        // An account in no team is offered a code first; making a team is the other way in.
+        expect(await screen.findByRole('heading', { name: 'Join a team' })).toBeInTheDocument()
+        await user.click(await screen.findByRole('button', { name: 'Create a team' }))
         expect(
             await screen.findByRole('heading', { name: 'Set up your first team and project' }),
         ).toBeInTheDocument()
@@ -558,6 +561,7 @@ describe('first-run setup', () => {
         })
         vi.spyOn(console, 'error').mockImplementation(() => {})
         const user = userEvent.setup()
+        await user.click(await screen.findByRole('button', { name: 'Create a team' }))
         await user.click(await screen.findByRole('button', { name: 'Create team and project' }))
 
         expect(await screen.findByRole('alert')).toHaveTextContent('That did not work')

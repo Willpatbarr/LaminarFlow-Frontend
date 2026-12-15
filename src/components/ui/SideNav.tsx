@@ -80,6 +80,8 @@ type SideNavProps = {
         onClick: () => void
         /** The icon of the thing made. */
         icon?: IconName
+        /** Not a create: no plus badge on the icon ("Join a team"). */
+        plain?: boolean
         /** Why it cannot be used right now (LAM-199). The button stays, disabled, and says so
          *  in a tooltip and in a line under the list - disabled is not hidden. */
         disabledReason?: string
@@ -383,14 +385,16 @@ export function SideNav(props: SideNavProps) {
                                 <hr class="side-nav__divider" aria-hidden="true" />
                                 <h2 class="side-nav__heading t-meta">Create</h2>
                                 <ul class="side-nav__list" aria-label="Create">
-                                    <For each={props.create}>
+                                    {/* Keyed by label: the caller builds new items whenever anything it reads
+                                        changes, and a button replaced under the pointer loses the click. */}
+                                    <For each={props.create} keyed={(item) => item.label}>
                                         {(item) => (
                                             <li>
-                                                <Show when={item.disabledReason} fallback={<CreateButton item={item} collapsed={collapsed()} />}>
+                                                <Show when={item().disabledReason} fallback={<CreateButton item={item()} collapsed={collapsed()} />}>
                                                     {(reason) => (
                                                         <Tooltip text={reason()}>
                                                             {(id) => (
-                                                                <CreateButton item={item} collapsed={collapsed()} describedBy={id} />
+                                                                <CreateButton item={item()} collapsed={collapsed()} describedBy={id} />
                                                             )}
                                                         </Tooltip>
                                                     )}
@@ -556,12 +560,14 @@ function CreateButton(props: { item: CreateItem; collapsed: boolean; describedBy
             >
                 <Show when={props.item.icon}>
                     {(icon) => (
-                        <g transform="scale(0.75)" stroke-width="2.6">
+                        <g transform={props.item.plain ? undefined : "scale(0.75)"} stroke-width={props.item.plain ? "2" : "2.6"}>
                             <path d={ICON_PATHS[icon()]} />
                         </g>
                     )}
                 </Show>
-                <path d={PLUS_BADGE} stroke-width="2" />
+                <Show when={!props.item.plain}>
+                    <path d={PLUS_BADGE} stroke-width="2" />
+                </Show>
             </svg>
             <span class="side-nav__label">{props.item.label}</span>
         </button>

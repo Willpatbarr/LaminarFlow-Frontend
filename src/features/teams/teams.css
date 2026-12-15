@@ -1,0 +1,67 @@
+/* The no-team screen (ADR 0009): one narrow column, the code first. */
+.no-team {
+  display: grid;
+  gap: var(--s-16);
+  max-width: 380px;
+}
+
+.no-team__lede {
+  color: var(--text-2);
+}
+
+.no-team__join,
+.no-team__create {
+  display: grid;
+  gap: var(--s-12);
+}
+
+.no-team__divider {
+  border: 0;
+  border-top: 1px solid var(--border);
+  margin: var(--s-8) 0;
+  width: 100%;
+}
+
+.join-team__help {
+  color: var(--text-2);
+  margin-bottom: var(--s-12);
+}
+
+/* The invite code on team settings: large and spaced so it can be read aloud. */
+.invite-code {
+  display: grid;
+  gap: var(--s-12);
+}
+
+.invite-code__code {
+  font-family: var(--mono);
+  font-size: 1.75rem;
+  line-height: 1.2;
+  letter-spacing: 0.12em;
+  color: var(--text-1);
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  padding: var(--s-12) var(--s-16);
+  width: fit-content;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.invite-code__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-8);
+  align-items: center;
+}
+
+.invite-code__copied {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-4);
+}
+
+.invite-code__problem {
+  color: var(--rust-fg);
+}

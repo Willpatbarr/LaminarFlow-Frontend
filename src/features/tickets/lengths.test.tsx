@@ -258,6 +258,7 @@ describe('first-run setup', () => {
     it('holds the button while a name is over 100 characters, with the count and the reason', async () => {
         await setup()
         const user = userEvent.setup()
+        await user.click(await screen.findByRole('button', { name: 'Create a team' }))
         const project = await screen.findByLabelText('Project name')
         const submit = screen.getByRole('button', { name: 'Create team and project' })
         expect(submit).toBeEnabled()
@@ -296,7 +297,7 @@ describe('first-run setup', () => {
         })
         vi.spyOn(console, 'error').mockImplementation(() => {})
         const user = userEvent.setup()
-
+        await user.click(await screen.findByRole('button', { name: 'Create a team' }))
         await user.click(await screen.findByRole('button', { name: 'Create team and project' }))
 
         const team = screen.getByLabelText('Team name')
@@ -324,7 +325,7 @@ describe('first-run setup', () => {
         })
         vi.spyOn(console, 'error').mockImplementation(() => {})
         const user = userEvent.setup()
-
+        await user.click(await screen.findByRole('button', { name: 'Create a team' }))
         await user.click(await screen.findByRole('button', { name: 'Create team and project' }))
 
         expect(await screen.findByText("The server didn't accept this project name: expected length <= 100.")).toBeInTheDocument()
