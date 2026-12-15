@@ -1,4 +1,4 @@
-import { connectionIs, expect, expectProperty, fields, newAccount, openProject, openTicket, pickProperty, projectOf, serverCreate, serverTicket, signedInAs, test } from './support/app'
+import { connectionIs, expect, expectProperty, fields, newAccount, openProject, openTicket, pickProperty, projectOf, serverCreate, serverTicket, signedInAs, test, joinTeamOf } from './support/app'
 
 // LAM-128: a ticket is assigned to any workspace member from its page; the pick
 // survives a reload, is named on the list, and the assignee finds it under
@@ -13,6 +13,7 @@ test('assign a ticket to a second user, reload, and the assignee finds it in the
     const alice = await newAccount('alice')
     const bob = await newAccount('bob')
     const world = await projectOf(alice)
+    await joinTeamOf(alice, world.teamId, bob)
     const ticket = await serverCreate(alice, world.projectId, fields('Hand me over'))
     await serverCreate(alice, world.projectId, fields('Not for Bob'))
 

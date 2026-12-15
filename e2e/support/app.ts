@@ -2,6 +2,8 @@ import { expect, test as base, type BrowserContext, type Locator, type Page } fr
 
 import {
     fields,
+    inviteCode,
+    joinTeamOf,
     newAccount,
     newWorld,
     PASSWORD,
@@ -19,6 +21,8 @@ import {
 export {
     expect,
     fields,
+    inviteCode,
+    joinTeamOf,
     newAccount,
     newWorld,
     PASSWORD,

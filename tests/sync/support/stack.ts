@@ -47,7 +47,8 @@ function sessionFrom(response: Response): string {
   return header.split(';')[0]
 }
 
-/** Registers a new account (every one joins the same workspace) and signs it in. */
+/** Registers a new account and signs it in. Every account joins the same workspace and no
+ *  team (ADR 0009): it sees another account's team only after `joinTeamOf`. */
 export async function newAccount(label = 'user'): Promise<Account> {
   const email = `${unique(label)}@sync.test`
   const displayName = unique(`Name ${label}`)
@@ -132,6 +133,18 @@ export async function newWorld(owner: Account): Promise<World> {
     statusIds: statuses.map((status) => status.id),
     statusNames: statuses.map((status) => status.name),
   }
+}
+
+/** The team's invite code, as its owner (or an admin) reads it. */
+export async function inviteCode(owner: Account, teamId: string): Promise<string> {
+  return must('read invite code', await owner.api.GET('/api/v1/teams/{id}/invite-code', { params: { path: { id: teamId } } })).code
+}
+
+/** Puts `members` in the owner's team the way a person would: the owner reads the code and each
+ *  of them enters it (ADR 0009). Without it a second account sees none of the first's things. */
+export async function joinTeamOf(owner: Account, teamId: string, ...members: Account[]): Promise<void> {
+  const code = await inviteCode(owner, teamId)
+  for (const member of members) must('join team', await member.api.POST('/api/v1/teams/join', { body: { code } }))
 }
 
 // ── what "someone else, on another device" does, straight to the server ─────

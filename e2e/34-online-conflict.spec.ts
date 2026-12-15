@@ -1,6 +1,6 @@
 import type { BrowserContext, Page } from '@playwright/test'
 
-import { connectionIs, expect, fields, newAccount, openTicket, projectOf, serverCreate, serverTicket, serverUpdate, signedInAs, test } from './support/app'
+import { connectionIs, expect, fields, newAccount, openTicket, projectOf, serverCreate, serverTicket, serverUpdate, signedInAs, test, joinTeamOf } from './support/app'
 
 // LAM-131 (QA finding B2): a change someone else saves while you are typing in
 // a field is a conflict only if it touched a field you changed too. Bob saves
@@ -10,6 +10,7 @@ async function setup(page: Page, context: BrowserContext, baseURL: string) {
     const alice = await newAccount('alice')
     const bob = await newAccount('bob')
     const world = await projectOf(alice)
+    await joinTeamOf(alice, world.teamId, bob)
     const ticket = await serverCreate(alice, world.projectId, fields('Shared ticket', { description: 'Shared body' }))
     await signedInAs(context, alice, baseURL)
     await openTicket(page, ticket.id, 'Shared ticket')

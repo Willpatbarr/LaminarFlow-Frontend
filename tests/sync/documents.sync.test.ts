@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 
 import { eventually, startClient, type Rig } from './support/rig'
-import { newAccount, newWorld, type Account, type World } from './support/stack'
+import { newAccount, newWorld, type Account, type World, joinTeamOf } from './support/stack'
 
 // Documents through the same engine as tickets, answered by the real server
 // (LAM-125): the optimistic row, the outbox, the version and ETag handling, the
@@ -56,6 +56,7 @@ async function scene(options: Parameters<typeof startClient>[1] = { socket: fals
   const me = await newAccount('me')
   const other = await newAccount('other')
   const world = await newWorld(me)
+  await joinTeamOf(me, world.teamId, other)
   const rig = await startClient(me, options)
   rigs.push(rig)
   scope.set(rig, world.projectId)
@@ -197,6 +198,7 @@ describe('hydration and the change feed', () => {
     const me = await newAccount('me')
     const other = await newAccount('other')
     const world = await newWorld(me)
+    await joinTeamOf(me, world.teamId, other)
     const existing = must(
       'create document',
       await other.api.POST('/api/v1/documents', { body: { title: 'Already there', type: 'normal', project_id: world.projectId, body: { content: 'x' } } }),

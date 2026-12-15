@@ -83,7 +83,10 @@ export function FirstRunSetup(props: FirstRunSetupProps) {
         } catch (error) {
             console.error('first-run setup failed', error)
             const named = refusedName(error, stage === 'team' ? 'team name' : 'project name')
-            if (named) setRefused({ [stage]: named })
+            // Team names are unique in the workspace, and every new account now makes its own
+            // team (ADR 0009), so "My team" may well be taken by someone else's.
+            if (classify(error) === 'conflict') setRefused({ [stage]: `A ${stage} with this name already exists. Choose another name.` })
+            else if (named) setRefused({ [stage]: named })
             else setFailure(describeSetupFailure(error))
         } finally {
             setSaving(false)

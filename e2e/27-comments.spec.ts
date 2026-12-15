@@ -1,4 +1,4 @@
-import { connectionIs, expect, fields, newAccount, openTicket, projectOf, serverCreate, signedInAs, test, unique } from './support/app'
+import { connectionIs, expect, fields, newAccount, openTicket, projectOf, serverCreate, signedInAs, test, unique, joinTeamOf } from './support/app'
 
 // LAM-112: a comment thread on the ticket and the document page. A comment is
 // posted through the outbox and seen live by a second browser; only its author
@@ -13,6 +13,7 @@ test('a comment posted in one browser appears live in another account\'s, who ca
     const alice = await newAccount('alice')
     const bob = await newAccount('bob')
     const world = await projectOf(alice)
+    await joinTeamOf(alice, world.teamId, bob)
     const ticket = await serverCreate(alice, world.projectId, fields('Talk about it'))
     const commentsOnServer = async () =>
         (

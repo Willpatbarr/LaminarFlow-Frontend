@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 
 import { eventually, startClient, type Rig } from './support/rig'
-import { baseUrl, fields, newAccount, newWorld, serverCreate } from './support/stack'
+import { baseUrl, fields, newAccount, newWorld, serverCreate, joinTeamOf } from './support/stack'
 
 // Comments through the same engine, answered by the real server (LAM-112): the
 // Idempotency-Key on a create, the body-only edit and its author-only 403, the
@@ -24,6 +24,7 @@ async function scene(options: Parameters<typeof startClient>[1] = { socket: fals
   const me = await newAccount('me')
   const other = await newAccount('other')
   const world = await newWorld(me)
+  await joinTeamOf(me, world.teamId, other)
   const ticket = await serverCreate(me, world.projectId, fields('Discuss me', { status_id: world.statusIds[0] }))
   const rig = await startClient(me, options)
   rigs.push(rig)

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 
 import { eventually, localTicket, startClient, type Rig } from './support/rig'
-import { fields, newAccount, newWorld, serverArchive, serverCreate, serverUpdate } from './support/stack'
+import { fields, newAccount, newWorld, serverArchive, serverCreate, serverUpdate, joinTeamOf } from './support/stack'
 
 // The change feed, for real: a second account writes over HTTP, the server
 // publishes, a `ws` connection carrying the first account's cookie and an
@@ -17,6 +17,7 @@ async function scene() {
   const me = await newAccount('me')
   const other = await newAccount('other')
   const world = await newWorld(me)
+  await joinTeamOf(me, world.teamId, other)
   const rig = await startClient(me)
   rigs.push(rig)
   // `hello` is what makes it live; nothing before it is trusted.

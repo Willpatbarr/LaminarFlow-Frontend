@@ -10,6 +10,7 @@ import {
   serverTicket,
   serverTickets,
   serverUpdate,
+  joinTeamOf,
 } from './support/stack'
 
 // Two people editing the same ticket, one of them through the engine. The
@@ -29,6 +30,7 @@ async function scene() {
   const me = await newAccount('me')
   const other = await newAccount('other')
   const world = await newWorld(me)
+  await joinTeamOf(me, world.teamId, other)
   const created = await serverCreate(other, world.projectId, fields('Original', { description: 'd0', status_id: world.statusIds[0] }))
   const rig = await startClient(me, { socket: false })
   rigs.push(rig)

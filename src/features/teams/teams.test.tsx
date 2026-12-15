@@ -313,3 +313,20 @@ describe('the invite code on team settings', () => {
         expect(await within(section).findByText(CODE)).toBeInTheDocument()
     })
 })
+
+describe('making a first team whose name is taken', () => {
+    it('says so at the team name, not as a server failure', async () => {
+        const state = { joined: false }
+        await openApp('/', {
+            ...teamlessRoutes(state),
+            'POST /api/v1/teams': () => problem(409, 'team_name_taken'),
+        })
+        vi.spyOn(console, 'error').mockImplementation(() => {})
+        const user = userEvent.setup()
+        await user.click(await screen.findByRole('button', { name: 'Create a team' }))
+        await user.click(screen.getByRole('button', { name: 'Create team and project' }))
+        const team = screen.getByLabelText('Team name')
+        await waitFor(() => expect(team).toHaveAccessibleDescription('A team with this name already exists. Choose another name.'))
+        expect(screen.queryByRole('alert')).toBeNull()
+    })
+})
