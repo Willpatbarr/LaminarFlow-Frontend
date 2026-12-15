@@ -216,6 +216,7 @@ export async function aConflict(page: Page, context: BrowserContext, baseURL: st
     const alice = await newAccount('alice')
     const bob = await newAccount('bob')
     const world = await projectOf(alice)
+    await joinTeamOf(alice, world.teamId, bob)
     const ticket = await serverCreate(alice, world.projectId, fields('Shared ticket', { description: 'Shared body' }))
     const mine = 'Alice changed the title'
     const theirs = 'Bob changed the title'

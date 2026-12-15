@@ -292,7 +292,7 @@ export function AppLayout(props: RouteSectionProps) {
             }
             // Joining needs a connection too, but the dialog says so itself; the button stays live.
             // In no team the sidebar's one link is already the way to join.
-            if (!noTeam()) items.push({ label: 'Join a team', icon: 'key', plain: true, onClick: () => setJoining(true) })
+            if (!noTeam()) items.push({ label: 'Join a team', icon: 'team', plain: true, onClick: () => setJoining(true) })
         }
         return items.length > 0 ? items : undefined
     }

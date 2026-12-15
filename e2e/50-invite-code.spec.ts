@@ -50,7 +50,8 @@ test('a code given by a team owner lets a new account in, and nobody else', asyn
     await expect(bobPage.getByText(`Joined ${teamName}`)).toBeVisible()
     const row = bobPage.getByRole('link', { name: 'Shared by the owner' })
     await expect(row).toBeVisible()
-    await expect(bobPage.locator('li', { has: row }).locator('[data-ticket-id]')).toHaveText(id)
+    await expect(bobPage.locator('li', { has: row }).locator('[data-ticket-id]')).toHaveAttribute('data-ticket-id', id)
+    await expect(row).toHaveAccessibleDescription(new RegExp(id))
     await connectionIs(bobPage, 'Connected')
 
     // A's next change reaches B with no reload.
