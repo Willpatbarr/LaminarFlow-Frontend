@@ -13,7 +13,10 @@ import type { ViaToken } from './viaToken'
 */
 // Written out rather than aliased to the generated schema types: these are
 // what is stored on disk, so a field the backend adds does not silently become
-// part of the local database until someone decides it should.
+// part of the local database until someone decides it should. That is why the
+// ticket ids (0054: a project `key`, a ticket `number`) were not here at first;
+// they are now, and the id is put together from the two when it is shown
+// (`identifierOf`), so it follows a change of key without touching a ticket.
 
 export type Ticket = {
     id: string
@@ -39,6 +42,11 @@ export type Ticket = {
     version: number
     updated_at: string
     updated_by: string | null
+    /** Its number within its project: the 12 of MMA-12. Given by the server on
+     *  create and never changed, so null for a ticket the server has not seen
+     *  yet. A row stored before ids were kept has none until the next
+     *  hydration: read it with `?? null`. */
+    number: number | null
 }
 
 /** What a user edits. `PUT /tickets/{id}` replaces the fields and an outbox
@@ -110,7 +118,24 @@ export type NewDocFolder = DocFolderFields & Pick<DocFolder, 'project_id'>
 
 export type Team = { id: string; workspace_id: string; name: string }
 
-export type Project = { id: string; team_id: string; name: string }
+export type Project = {
+    id: string
+    team_id: string
+    name: string
+    /** The letters of its tickets' ids (MMA of MMA-12). Null for a project not given one
+     *  yet; a row stored before ids were kept has none until the next hydration: read it
+     *  with `?? null`. */
+    key: string | null
+}
+
+/** What a person calls a ticket: its project's key, a hyphen and its number (MMA-12).
+ *  Null until the server has numbered it, or when its project has no key. */
+export function identifierOf(ticket: Pick<Ticket, 'project_id' | 'number'>, projects: readonly Project[]): string | null {
+    const number = ticket.number ?? null
+    if (number === null) return null
+    const key = projects.find((project) => project.id === ticket.project_id)?.key ?? null
+    return key ? `${key}-${number}` : null
+}
 
 export type Status = {
     id: string

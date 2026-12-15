@@ -46,6 +46,7 @@ function current(overrides: Partial<Ticket> = {}): Ticket {
         version: 5,
         updated_at: '2026-03-10T11:58:00Z',
         updated_by: 'acc-sarah',
+        number: null,
         ...overrides,
     }
 }

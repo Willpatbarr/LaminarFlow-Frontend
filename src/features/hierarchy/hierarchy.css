@@ -54,6 +54,14 @@
   justify-content: space-between;
 }
 
+.hierarchy__result-name {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s-8);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .hierarchy__problem {
   color: var(--danger, currentColor);
 }

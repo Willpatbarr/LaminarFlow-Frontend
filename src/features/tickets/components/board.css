@@ -206,6 +206,20 @@
   padding-inline-end: 24px;
 }
 
+/* The ticket's id sits just above its title (the Swift card's spacing), clear of
+ * the menu button. */
+.board__card-id {
+  margin-bottom: calc(var(--s-2) - var(--s-8));
+  padding-inline-end: 24px;
+}
+
+@media (pointer: coarse) {
+  .board__card-id {
+    padding-top: var(--s-8);
+    margin-bottom: calc(0px - var(--s-8));
+  }
+}
+
 .board__card > .tooltip,
 .board__card > .board__card-menu {
   position: absolute;

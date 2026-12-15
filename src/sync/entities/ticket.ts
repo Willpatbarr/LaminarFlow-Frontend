@@ -52,6 +52,8 @@ export function toTicket(body: TicketBody, sprintIds: string[] = []): Ticket {
         version: body.version,
         updated_at: body.updated_at,
         updated_by: body.updated_by,
+        // Absent from a server that predates 0054.
+        number: body.number ?? null,
     }
 }
 
@@ -122,6 +124,7 @@ function readTicket(row: Record<string, unknown>): Ticket | null {
         !(row.label_ids === undefined || row.label_ids === null || (Array.isArray(row.label_ids) && row.label_ids.every(isString))) ||
         !isString(row.updated_at) ||
         !isNullableString(row.updated_by) ||
+        !(row.number === undefined || row.number === null || Number.isInteger(row.number)) ||
         typeof row.position !== 'number' ||
         typeof row.version !== 'number' ||
         !Number.isInteger(row.version) ||
@@ -249,6 +252,8 @@ export const ticketEntity: Entity<'ticket'> = {
             version: 0,
             updated_at: at,
             updated_by: accountId,
+            // The server gives the number when the create lands.
+            number: null,
         }),
         edit: (base, fields, { at, accountId }) => {
             // `before_id` is only an instruction for the send; the row keeps the position.
@@ -263,6 +268,10 @@ export const ticketEntity: Entity<'ticket'> = {
         // The feed's ticket frames do not carry sprint membership: the row we
         // already hold keeps its sprints until the next hydration.
         carry: (incoming, known) => (known ? { ...incoming, sprint_ids: known.sprint_ids ?? [] } : incoming),
+        // The number is the server's alone and never changes: a row with unsent edits
+        // takes it from the server's copy too, so one stored before ids were kept, or
+        // made offline, shows its id without waiting for its queue to drain.
+        owned: (row, server) => ({ ...row, number: server.number ?? null }),
         clash: (current, was) =>
             Object.keys(was).filter(
                 (key) => isContested(key) && was[key] !== fieldsOf(current)[key as (typeof CONTESTED)[number]],

@@ -135,6 +135,39 @@ describe('Command palette', () => {
         expect(comments.getByRole('option', { name: /quokka far/ })).toHaveTextContent('Comment on a ticket')
     })
 
+    // A ticket's id (LAU-7) leads its title, as in the Swift app.
+    it('shows a ticket\'s id before its title, finds it by the id, and names it in a comment hit', async () => {
+        const routes = {
+            ...world(() =>
+                ok({
+                    items: [
+                        item({ type: 'ticket', id: 't-1', title: 'Write the outbox', snippet: 'Write the outbox' }),
+                        item({ type: 'comment', id: 'c-1', title: 'lau-7 is done', snippet: 'lau-7 is done', parent_type: 'ticket', parent_id: 't-1' }),
+                        item({ type: 'comment', id: 'c-2', title: 'lau-7 or not', snippet: 'lau-7 or not', parent_type: 'ticket', parent_id: 't-2' }),
+                    ],
+                }),
+            ),
+            'POST /api/v1/tickets/list': () =>
+                ok({
+                    items: [ticket({ id: 't-1', title: 'Write the outbox', number: 7 }), ticket({ id: 't-2', title: 'Other work', number: null })],
+                    next_cursor: null,
+                    has_more: false,
+                }),
+        }
+        const { user, box, dialog } = await palette(routes)
+        await user.type(box, 'lau-7')
+        const tickets = within(await dialog.findByRole('group', { name: 'Tickets' }))
+        const hit = await tickets.findByRole('option', { name: /Write the outbox/ })
+        expect(hit).toHaveTextContent('LAU-7 Write the outbox')
+        expect(hit.querySelector('mark')?.textContent).toBe('LAU-7')
+        const comments = within(await dialog.findByRole('group', { name: 'Comments' }))
+        expect(await comments.findByRole('option', { name: /is done/ })).toHaveTextContent('Comment on ticket: LAU-7 Write the outbox')
+        // Not numbered yet: its title alone, never "undefined" or "null".
+        const other = comments.getByRole('option', { name: /or not/ })
+        expect(other).toHaveTextContent('Comment on ticket: Other work')
+        expect(other.textContent).not.toMatch(/undefined|null/)
+    })
+
     it('keeps the local results and says so when the server cannot be reached', async () => {
         const { user, box, dialog } = await palette(world(() => problem(500, 'internal')))
         await user.type(box, 'design')

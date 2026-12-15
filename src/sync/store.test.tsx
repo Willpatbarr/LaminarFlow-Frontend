@@ -55,7 +55,7 @@ describe('the reactive store', () => {
         await settled(() => expect(isLoading()).toBe(false))
 
         expect(sync.tickets).toEqual([ticket()])
-        expect(sync.projects).toEqual([{ id: 'p-1', team_id: 'team-1', name: 'Launch' }])
+        expect(sync.projects).toEqual([{ id: 'p-1', team_id: 'team-1', name: 'Launch', key: 'LAU' }])
         expect(needsSetup()).toBe(false)
         expect(ticketSyncState('t-1')).toBe('synced')
     })

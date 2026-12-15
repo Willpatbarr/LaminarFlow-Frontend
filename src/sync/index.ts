@@ -6,7 +6,7 @@ export { onActivityEvent, type ActivityEntry } from './activityEvents'
 export { readViaToken, withToken, type ViaToken } from './viaToken'
 export { onLinkEvent, type LinkEvent } from './linkEvents'
 export { connectSyncToSession } from './session'
-export { isTempId } from './types'
+export { identifierOf, isTempId } from './types'
 export type { ConnectionState } from './socket'
 export type {
     Board,
