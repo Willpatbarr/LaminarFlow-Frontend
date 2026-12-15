@@ -28,6 +28,7 @@ import {
 } from './socket'
 import { publishActivityFrame } from './activityEvents'
 import { publishLinkFrame } from './linkEvents'
+import { forgetDashboards, publishDashboardFrame, publishDashboardSignal } from './dashboardEvents'
 import type {
     Board,
     BoardEntry,
@@ -357,6 +358,7 @@ export function startSync(accountId: string, options: StartOptions = {}): Promis
         const db = await openSyncDb(options.dbName ?? DB_NAME)
         if ((await db.getMeta<string>(META_ACCOUNT)) !== accountId) {
             await db.clear()
+            forgetDashboards(accountId)
             await db.setMeta(META_ACCOUNT, accountId)
         }
         const api = options.api ?? appApi
@@ -383,8 +385,12 @@ export function startSync(accountId: string, options: StartOptions = {}): Promis
                 // Link events are not rows; the screens that show links hear them here.
                 publishLinkFrame(frame)
                 publishActivityFrame(frame)
+                // The dashboard is not a row either: its board hears it here (LFW-2).
+                publishDashboardFrame(frame)
             },
             onOpen: ({ first }) => {
+                // The dashboard asks again on every `hello`: nothing missed is replayed.
+                publishDashboardSignal({ type: 'reconnected' })
                 // Delivery is best-effort and there is no replay: whatever was
                 // missed while the socket was down is only found by listing
                 // again. The first `hello` is the exception when the first
@@ -413,6 +419,8 @@ export function startSync(accountId: string, options: StartOptions = {}): Promis
             // now would be refused too. `resume()` brings it back.
             socket.setPaused(engine.status().paused)
             void refresh(started, change)
+            // A row made here may have its real id now: the dashboard's waiting edits may go.
+            publishDashboardSignal({ type: 'other' })
         })
         current = started
 
@@ -443,6 +451,7 @@ export function stopSync(): Promise<void> {
 export function wipeLocalData(dbName: string = DB_NAME): Promise<void> {
     return inOrder(async () => {
         await halt()
+        forgetDashboards()
         const db = await openSyncDb(dbName)
         try {
             await db.clear()
