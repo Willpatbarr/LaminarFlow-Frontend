@@ -56,6 +56,7 @@ export function createRemote(api: SyncApi) {
                     id: project.id,
                     team_id: project.team_id,
                     name: project.name,
+                    key: project.key ?? null,
                 })),
                 rows: rows as ServerState['rows'],
             }

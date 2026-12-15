@@ -74,6 +74,7 @@ import type {
     TicketFields,
     TicketSyncState,
 } from './types'
+import { identifierOf } from './types'
 
 /*
 ╔═ store.ts ════════════════════════════════════════════════════════════════════════════
@@ -500,6 +501,13 @@ export function documentById(id: string): Doc | undefined {
 export function ticketById(id: string): Ticket | undefined {
     const resolved = resolveTicketId(id)
     return state.tickets.find((ticket) => ticket.id === resolved)
+}
+
+/** The id a person calls the ticket by (MMA-12), as its project's key stands now.
+ *  Null until the server has numbered it (a ticket made offline), or when its
+ *  project has no key. */
+export function ticketIdentifier(ticket: Pick<Ticket, 'project_id' | 'number'>): string | null {
+    return identifierOf(ticket, state.projects)
 }
 
 /** The statuses of the project's team, in board order. */
@@ -1101,7 +1109,7 @@ export async function renameProject(projectId: string, name: string): Promise<vo
         body: { name },
     })
     if (!data) directFailure(response, error)
-    await active.engine.setContextName('project', projectId, data.name)
+    await active.engine.setContextName('project', projectId, data.name, data.key ?? null)
     await caughtUp()
 }
 
@@ -1113,5 +1121,5 @@ export async function createProject(teamId: string, name: string): Promise<Proje
     if (!data) directFailure(response, error)
     await rehydrate()
     await selectProject(data.id)
-    return { id: data.id, team_id: data.team_id, name: data.name }
+    return { id: data.id, team_id: data.team_id, name: data.name, key: data.key ?? null }
 }

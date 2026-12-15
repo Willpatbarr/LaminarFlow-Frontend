@@ -52,6 +52,7 @@ import { LabelChips } from './LabelChips'
 import { ListControls } from './ListControls'
 import { StatusEditor } from './StatusEditor'
 import { SyncMarker } from './SyncMarker'
+import { TicketId } from './TicketId'
 import { ViewHeader } from './ViewHeader'
 import { Icon } from '@/components/ui/icons/Icon'
 import './board.css'
@@ -562,6 +563,7 @@ function Card(props: CardProps) {
             onKeyDown={(event) => !locked() && props.onKey(event)}
             onFocusOut={() => props.onBlur()}
         >
+            <TicketId ticket={props.ticket} class="board__card-id" />
             <a class="board__card-title t-cell" href={`/tickets/${id()}`} draggable="false">
                 {title()}
             </a>

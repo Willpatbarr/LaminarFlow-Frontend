@@ -58,6 +58,7 @@ import { LabelsProperty } from './LabelsProperty'
 import { PropertyPicker, type PropertyHandle } from './PropertyPicker'
 import { SectionBar } from './SectionBar'
 import { SyncMarker } from './SyncMarker'
+import { TicketId } from './TicketId'
 import { Icon } from '@/components/ui/icons/Icon'
 import './tickets.css'
 
@@ -615,6 +616,7 @@ function TicketEditor(props: TicketEditorProps) {
 
             <div class="ticket__layout">
                 <div class="ticket__head">
+                    <TicketId ticket={props.ticket} page />
                     {/* A textarea that grows with its text, so a long title wraps instead of
                         scrolling sideways. Enter saves (and never adds a line), so the stored
                         title stays one line; Escape drops what was typed since the last save. */}

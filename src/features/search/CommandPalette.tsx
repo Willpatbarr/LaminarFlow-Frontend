@@ -5,7 +5,7 @@ import { createEffect, createMemo, createSignal, createUniqueId, For, onCleanup,
 import { makeDocument } from '@/features/documents/newDocument'
 import { useShortcut } from '@/features/shortcuts'
 import { setTheme, THEMES } from '@/features/theme'
-import { sync } from '@/sync'
+import { sync, ticketIdentifier, type Ticket } from '@/sync'
 
 import { MAX_QUERY, searchServer, type SearchItem } from './api'
 import { highlight, parseSnippet, plain, wordsOf, type Piece } from './snippet'
@@ -49,7 +49,7 @@ type Row = {
     detail: Piece[]
     /** Aspect field the match is in. */
     field?: string
-    /** Said after the label: "Comment on ticket: Fix login". */
+    /** Said after the label: "Comment on ticket: LAU-12 Fix login". */
     note?: string
 }
 
@@ -66,12 +66,23 @@ const routeOf = (kind: 'ticket' | 'document' | 'project', id: string) =>
 
 const titled = (title: string) => (title.trim() === '' ? '(untitled)' : title)
 
+// A ticket as a search row names it: its id leads the title (LAU-12 Fix login), so
+// typing "lau-12" finds it and two tickets of one title can be told apart. One not
+// numbered yet is its title alone.
+function ticketLine(ticket: Ticket): string {
+    const id = ticketIdentifier(ticket)
+    return id ? `${id} ${titled(ticket.title)}` : titled(ticket.title)
+}
+
 // Which ticket or document a comment is on, by its title in the local store
 // (LKIT-58): two comment hits can then be told apart before opening one. One
 // the store does not hold (not synced to this device) is "a ticket".
 function commentNote(parent: 'ticket' | 'document', id: string): string {
-    const rows: { id: string; title: string }[] = parent === 'ticket' ? sync.tickets : sync.documents
-    const found = rows.find((row) => row.id === id)
+    if (parent === 'ticket') {
+        const ticket = sync.tickets.find((row) => row.id === id)
+        return ticket ? `Comment on ticket: ${ticketLine(ticket)}` : 'Comment on a ticket'
+    }
+    const found = sync.documents.find((row) => row.id === id)
     return found ? `Comment on ${parent}: ${titled(found.title)}` : `Comment on a ${parent}`
 }
 
@@ -93,11 +104,16 @@ function serverRow(item: SearchItem, words: string[]): Row | null {
     // A hit in the title shows the snippet as the label; a hit elsewhere keeps
     // the title and shows the snippet under it.
     const inTitle = plain(snippet) === item.title
+    let label = inTitle ? snippet : highlight(title, words)
+    // As the local row: the id leads the title, when this device knows the ticket.
+    const local = item.type === 'ticket' ? sync.tickets.find((row) => row.id === item.id) : undefined
+    const id = local ? ticketIdentifier(local) : null
+    if (id) label = [...highlight(`${id} `, words), ...label]
     return {
         key: `${item.type}:${item.id}`,
         kind: item.type,
         href: routeOf(item.type, item.id),
-        label: inTitle ? snippet : highlight(title, words),
+        label,
         detail: inTitle ? [] : snippet,
         field: item.field_label ?? undefined,
     }
@@ -107,7 +123,7 @@ function localRows(kind: 'ticket' | 'document' | 'project', words: string[]): Ro
     if (words.length === 0) return []
     const source: { id: string; title: string }[] =
         kind === 'ticket'
-            ? sync.tickets
+            ? sync.tickets.map((t) => ({ id: t.id, title: ticketLine(t) }))
             : kind === 'document'
               ? sync.documents
               : sync.projects.map((p) => ({ id: p.id, title: p.name }))

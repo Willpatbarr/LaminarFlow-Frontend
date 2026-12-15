@@ -5,6 +5,7 @@ import { Icon } from '@/components/ui/icons/Icon'
 import { Input } from '@/components/ui/Input'
 import { sync, ticketSyncState, updateTicket } from '@/sync'
 
+import { TicketId } from '../tickets/components/TicketId'
 import { matches } from '../tickets/listView/evaluate'
 import type { FilterGroup } from '../tickets/listView/config'
 import { serverMatches } from '../tickets/listView/serverRun'
@@ -78,7 +79,10 @@ export function AddTicketsToSprint(props: { sprintId: string; projectId: string 
                 <For each={found().slice(0, SHOWN)} keyed={(ticket) => ticket.id}>
                     {(ticket) => (
                         <li class="hierarchy__result">
-                            <span class="t-body">{ticket().title || 'Untitled'}</span>
+                            <span class="hierarchy__result-name">
+                                <TicketId ticket={ticket()} />
+                                <span class="t-body">{ticket().title || 'Untitled'}</span>
+                            </span>
                             <Button
                                 variant="secondary"
                                 size="sm"

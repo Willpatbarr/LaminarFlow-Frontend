@@ -1,6 +1,7 @@
 import { createMemo, createSignal, For, onSettled, Show } from 'solid-js'
 
 import { Button } from '@/components/ui/Button'
+import { TicketId } from '@/features/tickets/components/TicketId'
 import { sync, ticketById } from '@/sync'
 
 import { getDocumentTickets, linkDocument, unlinkDocument, type LinkedTicket } from './api'
@@ -100,6 +101,7 @@ export function LinkedTickets(props: LinkedTicketsProps) {
                     <For each={feed.items()} keyed={(item) => item.id}>
                         {(item) => (
                             <li class="links__item">
+                                <Show when={ticketById(item().id)}>{(held) => <TicketId ticket={held()} />}</Show>
                                 <a class="t-body" href={`/tickets/${item().id}`}>
                                     {titleOf(item().title)}
                                 </a>

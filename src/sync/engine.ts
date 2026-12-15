@@ -272,10 +272,11 @@ export type SyncEngine = {
      *  understand, or an engine that has stopped. Never rejects on a bad frame. */
     applyRemote(event: unknown): Promise<boolean>
     /** Takes a new name for a team or project (LAM-149): a rename the user just made, or
-     *  `team.updated` / `project.updated` from the feed. Only the name is taken, so
-     *  nothing else of the row moves. Resolves true if a row changed. An id the
-     *  store does not hold is left alone here; the feed's frame inserts it (LAM-199). */
-    setContextName(kind: 'team' | 'project', id: string, name: string): Promise<boolean>
+     *  `team.updated` / `project.updated` from the feed. Only the name is taken, and a
+     *  project's `key` when one is given, so nothing else of the row moves. Resolves true
+     *  if a row changed. An id the store does not hold is left alone here; the feed's
+     *  frame inserts it (LAM-199). */
+    setContextName(kind: 'team' | 'project', id: string, name: string, key?: string | null): Promise<boolean>
     subscribe(listener: (change: SyncChange) => void): () => void
 }
 
@@ -1020,10 +1021,12 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
         for (const entity of Object.keys(server.rows) as EntityName[]) {
             const { rows, server: copies } = tables(tx, entity)
             const listed = new Set<string>()
+            const owned = rulesFor(entity).owned
             for (const row of server.rows[entity]) {
                 listed.add(row.id)
                 await copies.put(row)
                 if (!dirty.has(row.id)) await rows.put(row)
+                else if (owned) await keepOwned(rows, row, owned)
             }
 
             // Gone from a complete list means archived somewhere else. With
@@ -1050,11 +1053,19 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
             if (!server || !isRunning()) return
             // A team or project renamed while this list was on the wire would come back
             // under its old name: there is no version to tell the two apart (LAM-149).
-            for (const [key, { name, seq }] of renamed) {
+            for (const [which, { name, key, seq }] of renamed) {
                 if (seq <= renamesBefore) continue
-                const [kind, id] = key.split(':')
-                const row = (kind === 'team' ? server.teams : server.projects).find((r) => r.id === id)
-                if (row) row.name = name
+                const [kind, id] = which.split(':')
+                if (kind === 'team') {
+                    const row = server.teams.find((r) => r.id === id)
+                    if (row) row.name = name
+                    continue
+                }
+                const row = server.projects.find((r) => r.id === id)
+                if (row) {
+                    row.name = name
+                    if (key !== undefined) row.key = key
+                }
             }
             await db.write((tx) => applyServerState(tx, server))
             applied = true
@@ -1208,7 +1219,15 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
         const next = held ? rules.carry!(row, held) : row
         await copies.put(next)
         if (!dirty) await rows.put(next)
+        else if (rules.owned) await keepOwned(rows, next, rules.owned)
         return true
+    }
+
+    // A row with unsent changes still takes what only the server writes (a ticket's
+    // number) from its new server copy; the user's own changes on it stay.
+    async function keepOwned(rows: Rows['rows'], server: { id: string }, owned: (row: any, server: any) => any) {
+        const mine = await rows.get(server.id)
+        if (mine) await rows.put(owned(mine, server))
     }
 
     async function applyQueuedEvents() {
@@ -1319,18 +1338,26 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
 
     // Teams and projects are read-only context, not sync entities: there is no outbox, no
     // version, and a rename is a direct call. The event carries a project with no board,
-    // so only the name is read from either frame.
+    // so only the name is read from either frame, and a project's key (the letters of its
+    // ticket ids): a ticket's id is put together from it when shown, so every id follows.
+    // `key` undefined leaves the key as it is.
     let renameCount = 0
-    const renamed = new Map<string, { name: string; seq: number }>()
+    const renamed = new Map<string, { name: string; key?: string | null; seq: number }>()
 
-    async function setContextName(kind: 'team' | 'project', id: string, name: string): Promise<boolean> {
+    async function setContextName(kind: 'team' | 'project', id: string, name: string, key?: string | null): Promise<boolean> {
         if (!isRunning()) return false
-        renamed.set(`${kind}:${id}`, { name, seq: ++renameCount })
+        const keyed = kind === 'project' && key !== undefined
+        renamed.set(`${kind}:${id}`, { name, ...(keyed ? { key } : {}), seq: ++renameCount })
         const changed = await db.write(async (tx) => {
-            const table = kind === 'team' ? tx.teams : tx.projects
-            const row = await table.get(id)
-            if (!row || row.name === name) return false
-            await table.put({ ...row, name } as never)
+            if (kind === 'team') {
+                const row = await tx.teams.get(id)
+                if (!row || row.name === name) return false
+                await tx.teams.put({ ...row, name })
+                return true
+            }
+            const row = await tx.projects.get(id)
+            if (!row || (row.name === name && (!keyed || (row.key ?? null) === key))) return false
+            await tx.projects.put({ ...row, name, ...(keyed ? { key } : {}) })
             return true
         })
         if (changed && isRunning()) notify()
@@ -1371,7 +1398,7 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
             }
             if (await tx.projects.get(id)) return false
             if (typeof body.team_id !== 'string') return false
-            await tx.projects.put({ id, team_id: body.team_id, name })
+            await tx.projects.put({ id, team_id: body.team_id, name, key: typeof body.key === 'string' ? body.key : null })
             return true
         })
         if (added && isRunning()) {
@@ -1412,7 +1439,8 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
         const body = (kind === 'team' ? team : project) as Record<string, unknown> | undefined
         if (typeof body?.id !== 'string' || typeof body.name !== 'string') return Promise.resolve(false)
         const { id, name } = body as { id: string; name: string }
-        return setContextName(kind, id, name).then(async (renamedRow) => {
+        const key = kind === 'project' && (typeof body.key === 'string' || body.key === null) ? (body.key as string | null) : undefined
+        return setContextName(kind, id, name, key).then(async (renamedRow) => {
             if (renamedRow) return true
             return addContext(kind, body)
         })

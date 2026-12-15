@@ -1,0 +1,27 @@
+/* A ticket's id (LAU-12) beside its title: quiet, and never wrapped or cut. */
+.ticket-id {
+  flex: none;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* In a column of rows the id takes the room of LAU-000, so titles line up. The
+ * room and the id are stacked in one grid cell; the room is never seen. */
+.ticket-id--aligned {
+  display: inline-grid;
+}
+
+.ticket-id--aligned > * {
+  grid-area: 1 / 1;
+}
+
+.ticket-id__room {
+  visibility: hidden;
+}
+
+/* On the ticket's page, above the title: a little louder, and easy to copy. */
+.ticket-id--page {
+  color: var(--text-2);
+  user-select: text;
+}

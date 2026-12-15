@@ -64,6 +64,11 @@ export type EntityRules<N extends EntityName> = {
      *  sprints), the held row's value is kept. */
     carry?(incoming: Row<N>, known: Row<N>): Row<N>
 
+    /** Optional: `row` (the one on screen, with unsent changes) with the fields
+     *  only the server writes taken from `server`, its copy. Hydration and the
+     *  change feed otherwise leave a row with unsent changes exactly as it is. */
+    owned?(row: Row<N>, server: Row<N>): Row<N>
+
     /** Optional, with `merge`: of the fields in `was` (an edit's fields as they
      *  were when it began), the ones the server's `current` copy holds a different
      *  value for, so someone else changed them too. An entity without it treats
@@ -138,6 +143,7 @@ export type LooseRules = {
     restore(archived: any, stamp: Stamp): any
     copyOf(row: any): any
     carry?(incoming: any, known: any): any
+    owned?(row: any, server: any): any
     clash?(current: any, was: Record<string, unknown>): string[]
     merge?(mine: any, current: any, was: Record<string, unknown>): any
     yieldTo?(mine: any, current: any, fields: string[]): any

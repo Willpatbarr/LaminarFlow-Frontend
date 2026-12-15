@@ -31,6 +31,7 @@ import { ConflictPanel } from './ConflictPanel'
 import { LabelChips } from './LabelChips'
 import { RelativeTime } from './RelativeTime'
 import { SyncMarker } from './SyncMarker'
+import { TicketId } from './TicketId'
 
 type LoadedRow = {
     loading?: false
@@ -124,7 +125,7 @@ function LoadedTicketRow(props: LoadedRow) {
     const name = () => props.ticket.title || 'Untitled'
     // The link is named by the title alone; the other cells describe it.
     const cellId = (part: string) => `ticket-row-${props.ticket.id}-${part}`
-    const describedBy = () => cells().map(cellId).join(' ')
+    const describedBy = () => ['id', ...cells()].map(cellId).join(' ')
 
     // The parked change that collided with someone else's, if the head of this
     // ticket's queue is one.
@@ -253,6 +254,7 @@ function LoadedTicketRow(props: LoadedRow) {
                     }
                 >
                     <span class="ticket__title-cell">
+                        <TicketId ticket={props.ticket} aligned id={cellId('id')} />
                         <span class="table__text t-cell" id={cellId('title')}>
                             {name()}
                         </span>

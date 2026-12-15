@@ -120,6 +120,7 @@ export function ticket(overrides: Partial<Ticket> = {}): Ticket {
         version: 1,
         updated_at: '2025-12-31T00:00:00Z',
         updated_by: 'acc-other',
+        number: null,
         ...overrides,
     }
 }
@@ -171,7 +172,7 @@ export const BOARD = {
     ],
 }
 
-export const PROJECT = { id: 'p-1', team_id: 'team-1', name: 'Launch', board_id: null, columns: [] }
+export const PROJECT = { id: 'p-1', team_id: 'team-1', name: 'Launch', key: 'LAU', board_id: null, columns: [] }
 
 export function page(items: unknown[], next_cursor: string | null = null) {
     return ok({ items, next_cursor, has_more: next_cursor !== null })

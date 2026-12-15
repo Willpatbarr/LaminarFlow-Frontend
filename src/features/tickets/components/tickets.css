@@ -515,6 +515,17 @@
     white-space: normal;
     overflow-wrap: anywhere;
   }
+
+  /* The id leads the line under the title, with the chips and the status, and
+   * needs no room kept for lining up. */
+  .ticket__title-cell > .table__text {
+    order: -1;
+  }
+
+  .ticket__title-cell > .ticket-id--blank,
+  .ticket__title-cell .ticket-id__room {
+    display: none;
+  }
 }
 
 /* The same when the table itself is narrow (LAM-185; Table.css has the width). */
@@ -528,6 +539,17 @@
     overflow: visible;
     white-space: normal;
     overflow-wrap: anywhere;
+  }
+
+  /* The id leads the line under the title, with the chips and the status, and
+   * needs no room kept for lining up. */
+  .ticket__title-cell > .table__text {
+    order: -1;
+  }
+
+  .ticket__title-cell > .ticket-id--blank,
+  .ticket__title-cell .ticket-id__room {
+    display: none;
   }
 }
 
@@ -719,6 +741,11 @@
   gap: var(--s-16);
   align-content: start;
   min-width: 0;
+}
+
+/* The ticket's id sits just above its title. */
+.ticket__head > .ticket-id {
+  margin-bottom: calc(var(--s-4) - var(--s-16));
 }
 
 .ticket__title {
