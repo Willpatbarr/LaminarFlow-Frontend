@@ -19,7 +19,7 @@ export function openTeam(team: Team, navigate: (to: string) => void) {
     const first = projectsForTeam(team.id)[0]
     if (first) {
         void selectProject(first.id)
-        navigate('/')
+        navigate('/tickets')
     } else navigate(`/teams/${team.id}`)
 }
 

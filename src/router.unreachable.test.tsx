@@ -57,7 +57,7 @@ it("shows a 'can't reach the server' state with a working Retry when the first /
     up = true
     await user.click(screen.getByRole('button', { name: 'Retry' }))
 
-    expect(await screen.findByRole('heading', { name: 'Tickets' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Dashboard' })).toBeInTheDocument()
     expect(screen.queryByText("Can't reach the server")).not.toBeInTheDocument()
     expect(session.status).toBe('authenticated')
     expect(session.loadFailure).toBeNull()

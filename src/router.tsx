@@ -4,7 +4,7 @@ import { AspectTypePage, AspectTypesPage } from '@/routes/aspect-types'
 import { AppLayout } from '@/routes/app'
 import { BoardPage } from '@/routes/board'
 import { EpicPage, EpicsPage, MilestonePage, MilestonesPage, SprintPage, SprintsPage } from '@/routes/hierarchy'
-import { HomePage } from '@/routes/index'
+import { HomePage, TicketsPage } from '@/routes/index'
 import { DocumentPage, DocumentsPage } from '@/routes/documents'
 import { LoginPage } from '@/routes/login'
 import { NotFoundPage } from '@/routes/not-found'
@@ -32,7 +32,9 @@ const routes = defineRoutes([
     {
         component: AppLayout,
         children: [
+            // The dashboard (LFW-2); an old `/?…` link to the ticket list is sent on to /tickets.
             { path: '/', component: HomePage },
+            { path: '/tickets', component: TicketsPage },
             { path: '/tickets/:id', component: TicketPage },
             { path: '/boards/:id', component: BoardPage },
             { path: '/teams/:teamId', component: TeamPage },

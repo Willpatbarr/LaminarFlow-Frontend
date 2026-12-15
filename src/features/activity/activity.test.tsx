@@ -145,7 +145,7 @@ describe('activity feed', () => {
     it('asks again under the real id once a ticket made under a temporary id is created', async () => {
         const created = deferred()
         const asked: string[] = []
-        const history = await openApp('/', {
+        const history = await openApp('/tickets', {
             ...listRoutes([]),
             'POST /api/v1/tickets': () => created.promise,
             'POST /api/v1/activity/list': async (request: Request) => {

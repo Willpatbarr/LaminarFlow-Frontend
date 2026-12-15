@@ -21,7 +21,7 @@ afterEach(async () => {
 })
 
 it('shows the team switcher and its projects in the sidebar', async () => {
-    await openApp('/', listRoutes())
+    await openApp('/tickets', listRoutes())
 
     const nav = await screen.findByRole('navigation', { name: 'Main' })
     expect(await screen.findByLabelText('Team')).toHaveValue(TEAM.id)

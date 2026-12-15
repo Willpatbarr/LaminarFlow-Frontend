@@ -12,7 +12,7 @@ describe('viewUrl', () => {
         const [path, query] = viewUrl(list).split('?')
         const params = new URLSearchParams(query)
 
-        expect(path).toBe('/')
+        expect(path).toBe('/tickets')
         expect(params.get('view')).toBe('sv-1')
         expect(params.get('group')).toBe('epic')
         expect(params.get('sort')).toBe('title:desc')

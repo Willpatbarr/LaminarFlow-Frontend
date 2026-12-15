@@ -78,7 +78,7 @@ afterEach(async () => {
 describe('the ticket list', () => {
     it('shows the list placeholder until the first load lands, then the rows', async () => {
         const tickets = deferred()
-        await open('/', { ...listRoutes(), 'POST /api/v1/tickets/list': () => tickets.promise })
+        await open('/tickets', { ...listRoutes(), 'POST /api/v1/tickets/list': () => tickets.promise })
 
         expect(await inMain().findByRole('status')).toHaveTextContent('Loading tickets')
         expect(screen.getByRole('main').querySelector('section.tickets')).toHaveAttribute(
@@ -97,7 +97,7 @@ describe('the ticket list', () => {
 
     it('groups tickets by status in position order, with "No status" last and only if needed', async () => {
         await open(
-            '/',
+            '/tickets',
             listRoutes([
                 ticket({ id: 't-1', title: 'Ship it', status_id: 's-done' }),
                 ticket({ id: 't-2', title: 'Loose end', status_id: null }),
@@ -124,7 +124,7 @@ describe('the ticket list', () => {
 
     it('shows a status pill and an assignee marker on each row', async () => {
         await open(
-            '/',
+            '/tickets',
             listRoutes([
                 ticket({ id: 't-1', title: 'Mine', assignee_id: ME }),
                 ticket({ id: 't-2', title: 'Theirs', assignee_id: 'acc-other' }),
@@ -148,7 +148,7 @@ describe('the ticket list', () => {
     })
 
     it('marks a ticket with unsent changes, and only that one', async () => {
-        await open('/', {
+        await open('/tickets', {
             ...listRoutes([
                 ticket({ id: 't-1', title: 'Synced' }),
                 ticket({ id: 't-2', title: 'Edited offline' }),
@@ -171,7 +171,7 @@ describe('the ticket list', () => {
     })
 
     it('shows an empty state for a project with no tickets', async () => {
-        await open('/', listRoutes([]))
+        await open('/tickets', listRoutes([]))
 
         expect(await screen.findByText('No tickets in Launch yet')).toBeInTheDocument()
         expect(screen.getByRole('button', { name: 'New ticket' })).toBeInTheDocument()
@@ -186,7 +186,7 @@ describe('the ticket list', () => {
             ]),
             'POST /api/v1/projects/list': () => page([PROJECT, second]),
         }
-        await open('/', routes)
+        await open('/tickets', routes)
         await screen.findByRole('link', { name: /In launch/ })
         expect(screen.queryByRole('link', { name: /In maintenance/ })).not.toBeInTheDocument()
 
@@ -200,7 +200,7 @@ describe('the ticket list', () => {
     it('creates a ticket from the dialog, opens it, and keeps the page through the id swap', async () => {
         const answer = deferred()
         const sent: unknown[] = []
-        const history = await open('/', {
+        const history = await open('/tickets', {
             ...listRoutes([]),
             'POST /api/v1/tickets': async (request) => {
                 sent.push(await bodyOf(request))
@@ -259,7 +259,7 @@ describe('the ticket list', () => {
 
 describe('creating from the keyboard', () => {
     it('opens the dialog on C, and C typed into a field does not', async () => {
-        await open('/', listRoutes([ticket({ id: 't-1', title: 'Existing' })]))
+        await open('/tickets', listRoutes([ticket({ id: 't-1', title: 'Existing' })]))
         const user = userEvent.setup()
         await screen.findByRole('link', { name: /Existing/ })
 
@@ -274,7 +274,7 @@ describe('creating from the keyboard', () => {
     })
 
     it('ignores C with a modifier held, and while a ticket is being edited in the list', async () => {
-        await open('/', listRoutes([ticket({ id: 't-1', title: 'Existing' })]))
+        await open('/tickets', listRoutes([ticket({ id: 't-1', title: 'Existing' })]))
         const user = userEvent.setup()
         await screen.findByRole('link', { name: /Existing/ })
 
@@ -288,7 +288,7 @@ describe('creating from the keyboard', () => {
 
     it('creates with the description and the status that were picked', async () => {
         const sent: unknown[] = []
-        await open('/', {
+        await open('/tickets', {
             ...listRoutes([]),
             'POST /api/v1/tickets': async (request) => {
                 const body = await bodyOf(request)
@@ -341,7 +341,7 @@ describe('editing in the list', () => {
 
     it('changes the title and the status in place, as one full replace with If-Match', async () => {
         const { routes, puts } = editable()
-        await open('/', routes)
+        await open('/tickets', routes)
         const user = userEvent.setup()
         await user.click(await screen.findByRole('button', { name: 'Edit Rename me' }))
 
@@ -377,7 +377,7 @@ describe('editing in the list', () => {
             ]),
             'PUT /api/v1/tickets/t-2': async (request) => ok(ticket({ id: 't-2', ...(await bodyOf(request)), version: 2 })),
         }
-        await open('/', routes)
+        await open('/tickets', routes)
         const user = userEvent.setup()
         const names = () => [...document.querySelectorAll('a.table__row .table__text')].map((el) => el.textContent)
         await screen.findByRole('button', { name: 'Edit Older one' })
@@ -394,7 +394,7 @@ describe('editing in the list', () => {
 
     it('saves on Enter, cancels on Escape, and queues nothing when nothing changed', async () => {
         const { routes, puts } = editable()
-        await open('/', routes)
+        await open('/tickets', routes)
         const user = userEvent.setup()
         await user.click(await screen.findByRole('button', { name: 'Edit Rename me' }))
 
@@ -416,7 +416,7 @@ describe('editing in the list', () => {
 
     it('does not queue a blank or over-long title, and says why at the row', async () => {
         const { routes, puts } = editable()
-        await open('/', routes)
+        await open('/tickets', routes)
         const user = userEvent.setup()
         await user.click(await screen.findByRole('button', { name: 'Edit Rename me' }))
 
@@ -438,7 +438,7 @@ describe('archiving from the list, with undo', () => {
 
     it('archives at once, offers Undo, and Undo restores it through POST /unarchive', async () => {
         const calls: string[] = []
-        await open('/', {
+        await open('/tickets', {
             ...listRoutes([ticket({ id: 't-1', title: 'Oops', version: 2 })]),
             'DELETE /api/v1/tickets/t-1': (request) => {
                 calls.push(`DELETE ${request.headers.get('If-Match')}`)
@@ -485,7 +485,7 @@ describe('first-run setup', () => {
     it('creates the team, then the project in it, then shows the empty project', async () => {
         const calls: { path: string; body: unknown }[] = []
         let created = false
-        await open('/', {
+        await open('/tickets', {
             'POST /api/v1/teams/list': () => (created ? page([TEAM]) : none()),
             'POST /api/v1/projects/list': () => (created ? page([PROJECT]) : none()),
             'POST /api/v1/tickets/list': none,
@@ -534,7 +534,7 @@ describe('first-run setup', () => {
         let projectCreated = false
         let teamPosts = 0
         let projectPosts = 0
-        await open('/', {
+        await open('/tickets', {
             'POST /api/v1/teams/list': () => (teamCreated ? page([TEAM]) : none()),
             'POST /api/v1/projects/list': () => (projectCreated ? page([PROJECT]) : none()),
             'POST /api/v1/tickets/list': none,
@@ -724,7 +724,7 @@ describe('the ticket page', () => {
         await user.click(screen.getByRole('button', { name: 'Archive' }))
 
         expect(await screen.findByText('No tickets in Launch yet')).toBeInTheDocument()
-        expect(history.get()).toBe('/')
+        expect(history.get()).toBe('/tickets')
         await vi.waitFor(() => expect(deletes).toEqual(['"3"']))
     })
 
@@ -748,7 +748,7 @@ describe('the ticket page', () => {
         await open('/tickets/nope', listRoutes([ticket()]))
 
         expect(await screen.findByRole('heading', { name: 'Ticket not found' })).toBeInTheDocument()
-        expect(screen.getByRole('link', { name: '← Tickets' })).toHaveAttribute('href', '/')
+        expect(screen.getByRole('link', { name: '← Tickets' })).toHaveAttribute('href', '/tickets')
     })
 })
 
@@ -775,7 +775,7 @@ describe('live updates', () => {
     })
 
     it('shows the connection in a word, polite and only on a change of state', async () => {
-        await open('/', listRoutes([ticket()]))
+        await open('/tickets', listRoutes([ticket()]))
         await screen.findByRole('link', { name: /Write the outbox/ })
         const nav = within(screen.getByRole('complementary'))
 

@@ -59,6 +59,7 @@ export type ShortcutDef = {
 export const SHORTCUTS = [
     { id: 'palette.toggle', keys: 'mod+k', label: 'Search tickets, documents and projects', scope: 'global', whileTyping: true },
     { id: 'help.open', keys: '?', label: 'Show keyboard shortcuts', scope: 'global' },
+    { id: 'nav.dashboard', keys: 'g h', label: 'Go to the dashboard', scope: 'global' },
     { id: 'nav.tickets', keys: 'g t', label: 'Go to tickets', scope: 'global' },
     { id: 'nav.documents', keys: 'g d', label: 'Go to documents', scope: 'global' },
     { id: 'nav.settings', keys: 'g s', label: 'Go to settings', scope: 'global' },

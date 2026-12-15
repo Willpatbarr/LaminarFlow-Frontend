@@ -43,7 +43,7 @@ export function TeamSettingsPage() {
                         <>
                             <h1 class="t-screen-title">Team not found</h1>
                             <p class="t-body">
-                                This account has no such team. <a href="/">Back to tickets</a>
+                                This account has no such team. <a href="/tickets">Back to tickets</a>
                             </p>
                         </>
                     }

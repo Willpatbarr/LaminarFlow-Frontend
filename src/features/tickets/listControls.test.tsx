@@ -73,7 +73,7 @@ const titles = () =>
 
 describe('the view in the address', () => {
     it('is grouped by status and newest first when the link says nothing', async () => {
-        await open('/')
+        await open('/tickets')
         await screen.findByRole('region', { name: 'To Do' })
         expect(within(screen.getByRole('region', { name: 'To Do' })).getAllByRole('link')).toHaveLength(2)
         expect(titles()[0]).toContain('Pay by card')
@@ -87,7 +87,7 @@ describe('the view in the address', () => {
             group: 'epic',
             columns: 'title,epic,label',
         })
-        await open(`/?${query}`)
+        await open(`/tickets?${query}`)
 
         const checkout = await screen.findByRole('region', { name: 'Checkout' })
         expect(screen.queryByRole('region', { name: 'Accounts' })).not.toBeInTheDocument()
@@ -103,7 +103,7 @@ describe('the view in the address', () => {
     })
 
     it('writes every change back to the address, keeping the open ticket', async () => {
-        const history = await open('/?ticket=t-1')
+        const history = await open('/tickets?ticket=t-1')
         const user = userEvent.setup()
         await screen.findByRole('region', { name: 'To Do' })
 
@@ -127,7 +127,7 @@ describe('the filter bar', () => {
     it('filters locally at once, then asks the server the same question, scoped to the project', async () => {
         const asked: Record<string, unknown>[] = []
         const reply = deferred<Response>()
-        const history = await open('/', {
+        const history = await open('/tickets', {
             'POST /api/v1/tickets/list': async (request) => {
                 const body = await bodyOf(request)
                 if (!body.filter) return page(TICKETS)
@@ -163,7 +163,7 @@ describe('the filter bar', () => {
 
     it('stays on the local answer when the server cannot be asked', async () => {
         await open(
-            '/?' +
+            '/tickets?' +
                 new URLSearchParams({
                     filter: JSON.stringify({
                         op: 'and',
@@ -185,14 +185,14 @@ describe('the filter bar', () => {
         const query = new URLSearchParams({
             filter: JSON.stringify({ op: 'and', conditions: [{ field: 'title', op: 'contains', value: 'zzz' }] }),
         })
-        await open(`/?${query}`)
+        await open(`/tickets?${query}`)
         expect(await screen.findByText('No tickets match this filter')).toBeInTheDocument()
     })
 })
 
 describe('groups and columns', () => {
     it('folds a group and remembers it in the address', async () => {
-        const history = await open('/')
+        const history = await open('/tickets')
         const user = userEvent.setup()
         const todo = await screen.findByRole('region', { name: 'To Do' })
 
@@ -205,13 +205,13 @@ describe('groups and columns', () => {
     })
 
     it('shows one flat list when ungrouped', async () => {
-        await open('/?group=none')
+        await open('/tickets?group=none')
         await screen.findByRole('region', { name: 'Tickets' })
         expect(titles()).toHaveLength(3)
     })
 
     it('adds and removes columns from the picker', async () => {
-        const history = await open('/')
+        const history = await open('/tickets')
         const user = userEvent.setup()
         await screen.findByRole('region', { name: 'To Do' })
 
@@ -227,7 +227,7 @@ describe('groups and columns', () => {
 
 describe('list polish (LAM-155)', () => {
     it('lists "Recently updated" once, and reads the old "updated_at" sort as it', async () => {
-        const history = await open('/?sort=updated_at:desc')
+        const history = await open('/tickets?sort=updated_at:desc')
         const user = userEvent.setup()
         await screen.findByRole('region', { name: 'To Do' })
 
@@ -246,7 +246,7 @@ describe('list polish (LAM-155)', () => {
     })
 
     it('draws one column header for every group, with an Assignee column', async () => {
-        await open('/')
+        await open('/tickets')
         await screen.findByRole('region', { name: 'To Do' })
         expect(screen.getAllByRole('region').length).toBeGreaterThan(1)
         const headers = document.querySelectorAll('.table__header')
@@ -255,7 +255,7 @@ describe('list polish (LAM-155)', () => {
     })
 
     it('opens Filter and Columns as popovers, and shows active filters as removable chips (LAM-213)', async () => {
-        await open('/')
+        await open('/tickets')
         const user = userEvent.setup()
         await screen.findByRole('region', { name: 'To Do' })
         expect(screen.queryByRole('group', { name: 'Active filters' })).not.toBeInTheDocument()
@@ -279,7 +279,7 @@ describe('list polish (LAM-155)', () => {
     })
 
     it('has quiet icon buttons on every row, named and in the tab order', async () => {
-        await open('/')
+        await open('/tickets')
         await screen.findByRole('region', { name: 'To Do' })
         const edit = screen.getAllByRole('button', { name: /^Edit / })
         expect(edit).toHaveLength(3)
@@ -304,7 +304,7 @@ describe('on a phone', () => {
     })
 
     it('folds the actions into a ⋯ menu and the view controls into a sheet', async () => {
-        await open('/')
+        await open('/tickets')
         const user = userEvent.setup()
         await screen.findByRole('region', { name: 'To Do' })
 

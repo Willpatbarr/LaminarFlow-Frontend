@@ -108,7 +108,7 @@ export function TicketDetail(props: TicketDetailProps) {
                 when={props.onClose}
                 fallback={
                     <p class="t-meta">
-                        <a class="icon-text" href="/" aria-label="← Tickets">
+                        <a class="icon-text" href="/tickets" aria-label="← Tickets">
                             <Icon name="chevron-left" size={16} />
                             Tickets
                         </a>
@@ -487,7 +487,7 @@ function TicketEditor(props: TicketEditorProps) {
         if (!found) return
         if (found.kind === 'archive') {
             // As archiving does: leave first, the row is about to disappear.
-            navigate('/')
+            navigate('/tickets')
             await retry(found.entryId)
             return
         }
@@ -559,7 +559,7 @@ function TicketEditor(props: TicketEditorProps) {
         // page would show "not found" for a frame on the way out.
         const archiving = { ...props.ticket }
         setConfirmingArchive(false)
-        navigate('/')
+        navigate('/tickets')
         void archiveWithUndo(archiving)
     }
 

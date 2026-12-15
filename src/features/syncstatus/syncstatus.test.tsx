@@ -35,7 +35,7 @@ describe('a server that is failing', () => {
     it('keeps the entry, says so once, and retries on demand', async () => {
         let puts = 0
         let healthy = false
-        await openApp('/', {
+        await openApp('/tickets', {
             ...listRoutes([ticket()]),
             'PUT /api/v1/tickets/t-1': async (request) => {
                 puts += 1
@@ -77,7 +77,7 @@ describe('a server that is failing', () => {
     })
 
     it('calls an unreachable server by that name', async () => {
-        await openApp('/', {
+        await openApp('/tickets', {
             ...listRoutes([ticket()]),
             'PUT /api/v1/tickets/t-1': () => {
                 throw new TypeError('Failed to fetch')
@@ -93,7 +93,7 @@ describe('a server that is failing', () => {
 
     it('stays dismissed for that spell of trouble, and comes back for the next', async () => {
         let down = true
-        await openApp('/', {
+        await openApp('/tickets', {
             ...listRoutes([ticket()]),
             'PUT /api/v1/tickets/t-1': async (request) => {
                 if (down) return problem(503, 'unavailable')
@@ -121,7 +121,7 @@ describe('a server that is failing', () => {
     })
 
     it('does not call a refused change trouble: that is the ticket page\'s to explain', async () => {
-        await openApp('/', {
+        await openApp('/tickets', {
             ...listRoutes([ticket()]),
             'PUT /api/v1/tickets/t-1': () => problem(403, 'forbidden'),
         })
@@ -134,7 +134,7 @@ describe('a server that is failing', () => {
     })
 
     it('says it cannot reach the server when the first list fails, even with nothing queued', async () => {
-        await openApp('/', {
+        await openApp('/tickets', {
             'POST /api/v1/teams/list': () => {
                 throw new TypeError('Failed to fetch')
             },
@@ -157,7 +157,7 @@ describe('the pending-changes indicator', () => {
     }
 
     it('is absent when everything is synced', async () => {
-        await openApp('/', listRoutes([ticket()]))
+        await openApp('/tickets', listRoutes([ticket()]))
         await screen.findByRole('link', { name: /Write the outbox/ })
 
         expect(nav().queryByRole('button', { name: /change/ })).not.toBeInTheDocument()
@@ -165,7 +165,7 @@ describe('the pending-changes indicator', () => {
 
     it('counts changes that are waiting, and lists their tickets with links', async () => {
         const held = deferred()
-        await openApp('/', {
+        await openApp('/tickets', {
             ...two,
             'PUT /api/v1/tickets/t-1': () => held.promise,
             'PUT /api/v1/tickets/t-2': () => held.promise,
@@ -183,7 +183,7 @@ describe('the pending-changes indicator', () => {
     })
 
     it('says "1 change waiting" in the singular', async () => {
-        await openApp('/', {
+        await openApp('/tickets', {
             ...two,
             'PUT /api/v1/tickets/t-1': () => new Promise<Response>(() => {}),
         })
@@ -195,7 +195,7 @@ describe('the pending-changes indicator', () => {
     })
 
     it('puts what needs a person ahead of what is merely waiting', async () => {
-        await openApp('/', {
+        await openApp('/tickets', {
             ...two,
             'PUT /api/v1/tickets/t-1': () => problem(422, 'validation_failed', [{ location: 'body.title', message: 'bad' }]),
             'PUT /api/v1/tickets/t-2': () => new Promise<Response>(() => {}),
@@ -216,7 +216,7 @@ describe('the pending-changes indicator', () => {
     })
 
     it('asks for a sign-in in the banner when a 401 is what holds the changes', async () => {
-        await openApp('/', {
+        await openApp('/tickets', {
             ...two,
             'PUT /api/v1/tickets/t-1': () => problem(401, 'unauthorized'),
         })
@@ -235,7 +235,7 @@ describe('the pending-changes indicator', () => {
 
     it('keeps a refused archive reachable: the list links to its page, which can discard it', async () => {
         const { archiveTicket } = await import('@/sync')
-        await openApp('/', {
+        await openApp('/tickets', {
             ...two,
             'DELETE /api/v1/tickets/t-1': () => problem(403, 'forbidden'),
         })
@@ -261,7 +261,7 @@ describe('logging out', () => {
     const loggedOut: Routes = { 'POST /api/v1/auth/logout': () => new Response(null, { status: 204 }) }
 
     it('goes straight through when everything has synced', async () => {
-        const history = await openApp('/', { ...listRoutes([ticket()]), ...loggedOut })
+        const history = await openApp('/tickets', { ...listRoutes([ticket()]), ...loggedOut })
         await screen.findByRole('link', { name: /Write the outbox/ })
 
         await userEvent.setup().click(screen.getByRole('button', { name: 'Log out' }))
@@ -271,7 +271,7 @@ describe('logging out', () => {
     })
 
     it('asks first when changes have not synced, and keeps them if told to stay', async () => {
-        const history = await openApp('/', {
+        const history = await openApp('/tickets', {
             ...listRoutes([ticket()]),
             ...loggedOut,
             'PUT /api/v1/tickets/t-1': () => new Promise<Response>(() => {}),
@@ -288,12 +288,12 @@ describe('logging out', () => {
         expect(within(dialog).getByRole('button', { name: 'Stay signed in' })).toHaveFocus()
         await user.click(within(dialog).getByRole('button', { name: 'Stay signed in' }))
         expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-        expect(history.get()).toBe('/')
+        expect(history.get()).toBe('/tickets')
         expect(sync.outbox).toHaveLength(1)
     })
 
     it('discards the changes and signs out once confirmed', async () => {
-        const history = await openApp('/', {
+        const history = await openApp('/tickets', {
             ...listRoutes([ticket()]),
             ...loggedOut,
             'PUT /api/v1/tickets/t-1': () => new Promise<Response>(() => {}),

@@ -56,7 +56,7 @@ export function viewUrl(view: Pick<SavedView, 'id' | 'layout' | 'board_id' | 'co
     }
     const params = toSearch(config)
     params.set(VIEW_PARAM, view.id)
-    return `/?${params}`
+    return `/tickets?${params}`
 }
 
 /** Whether `current` differs from what the view saved. Both are compared as

@@ -50,7 +50,7 @@ function world(search: (q: string) => Response | Promise<Response>, searched: st
 }
 
 async function palette(routes: ReturnType<typeof world>) {
-    const history = await openApp('/', routes)
+    const history = await openApp('/tickets', routes)
     const user = userEvent.setup()
     await screen.findByRole('heading', { name: 'Tickets', level: 1 })
     await user.keyboard('{Control>}k{/Control}')

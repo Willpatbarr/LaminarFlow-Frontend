@@ -36,7 +36,7 @@ const rowOf = (title: string) => screen.getByRole('link', { name: title }).close
 
 describe('ticket ids', () => {
     it('shows the id before the title on a list row, nothing for a ticket without a number, and follows a new key', async () => {
-        await openApp('/', ROUTES)
+        await openApp('/tickets', ROUTES)
         await waitFor(() => expect(screen.getByRole('link', { name: 'Numbered' })).toBeInTheDocument())
 
         const numbered = rowOf('Numbered')

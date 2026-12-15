@@ -165,9 +165,10 @@ describe('the session ending mid-action', () => {
         await user.type(screen.getByLabelText('Password'), 'correct horse battery')
         await user.keyboard('{Enter}')
 
-        // Their own tickets, on the list, and none of Ada's edit anywhere.
+        // Their own home (the dashboard), their own tickets, and none of Ada's edit anywhere.
         await waitFor(() => expect(history.get()).toBe('/'))
-        expect(await screen.findByRole('link', { name: /Grace's ticket/ })).toBeInTheDocument()
+        expect(await screen.findByRole('heading', { name: 'Dashboard', level: 1 })).toBeInTheDocument()
+        await waitFor(() => expect(sync.tickets.map((t) => t.title)).toEqual(["Grace's ticket"]))
         expect(screen.queryByText(/Edited while signed out/)).not.toBeInTheDocument()
         expect(sync.outbox).toEqual([])
         expect(sync.tickets.map((t) => t.title)).toEqual(["Grace's ticket"])
@@ -181,7 +182,7 @@ describe('the session ending mid-action', () => {
     it('a refused first-run call also asks for a sign-in, and says so on the form', async () => {
         const none = () => page([])
         let signedIn = true
-        await openApp('/', {
+        await openApp('/tickets', {
             'POST /api/v1/teams/list': none,
             'POST /api/v1/projects/list': none,
             'POST /api/v1/tickets/list': none,

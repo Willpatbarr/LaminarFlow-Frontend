@@ -299,12 +299,12 @@ describe('making an epic, sprint, milestone or label from a picker', () => {
 
 describe('the side panel', () => {
     it('opens the ticket beside the list on a plain click, and closes back to the list', async () => {
-        const history = await open('/', routes().all)
+        const history = await open('/tickets', routes().all)
         const user = userEvent.setup()
 
         await user.click(await screen.findByRole('link', { name: /Write the outbox/ }))
         const panel = await screen.findByRole('complementary', { name: 'Ticket' })
-        expect(history.get()).toBe('/?ticket=t-1')
+        expect(history.get()).toBe('/tickets?ticket=t-1')
         expect(await within(panel).findByRole('button', { name: /^Epic:/ })).toBeInTheDocument()
         expect(within(panel).getByRole('link', { name: 'Open as a page' })).toHaveAttribute('href', '/tickets/t-1')
         // The list is still there behind it.
@@ -312,11 +312,11 @@ describe('the side panel', () => {
 
         await user.click(within(panel).getByRole('button', { name: 'Close' }))
         await vi.waitFor(() => expect(screen.queryByRole('complementary', { name: 'Ticket' })).not.toBeInTheDocument())
-        expect(history.get()).toBe('/')
+        expect(history.get()).toBe('/tickets')
     })
 
     it('opens from the address, so a reload or a shared link shows the same panel', async () => {
-        await open('/?ticket=t-1', routes().all)
+        await open('/tickets?ticket=t-1', routes().all)
         const panel = await screen.findByRole('complementary', { name: 'Ticket' })
         expect(await within(panel).findByLabelText('Title')).toHaveValue('Write the outbox')
     })

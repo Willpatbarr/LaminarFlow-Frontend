@@ -209,7 +209,7 @@ describe('a warm database', () => {
 
     it('shows its rows from disk with the server still silent, and never goes back to the placeholder', async () => {
         // A first visit leaves the tickets on disk.
-        await openApp('/', listRoutes([ticket()]))
+        await openApp('/tickets', listRoutes([ticket()]))
         await screen.findByRole('link', { name: /Write the outbox/ })
         cleanup()
         disconnect()
@@ -219,7 +219,7 @@ describe('a warm database', () => {
         disconnect = connectSyncToSession()
         const silent = () => new Promise<Response>(() => {})
         const watch = watchFrames()
-        await openApp('/', {
+        await openApp('/tickets', {
             'POST /api/v1/teams/list': silent,
             'POST /api/v1/projects/list': silent,
             'POST /api/v1/tickets/list': silent,
