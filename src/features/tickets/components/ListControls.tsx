@@ -7,7 +7,7 @@ import { Input } from '@/components/ui/Input'
 import { Popover } from '@/components/ui/Popover'
 import { Select } from '@/components/ui/Select'
 import { useNarrowScreen } from '@/components/ui/useNarrowScreen'
-import { ensureMembers, members } from '@/features/members/members'
+import { ensureTeamMembers, teamMembers } from '@/features/members/members'
 import {
     epicsForProject,
     labelsForProject,
@@ -80,7 +80,8 @@ const LEGEND: Record<PickField, string> = {
 export function ListControls(props: ListControlsProps) {
     const narrow = useNarrowScreen()
     const uid = createUniqueId()
-    onSettled(() => void ensureMembers())
+    // Assignees are the project's team's people (ADR 0009).
+    onSettled(() => void ensureTeamMembers(props.project.team_id))
     const model = () => fromGroup(props.config.filter)
     const columns = () => visibleColumns(props.config)
     const sortKey = () => props.config.sort?.[0]
@@ -132,7 +133,7 @@ export function ListControls(props: ListControlsProps) {
             case 'assignee':
                 return [
                     { id: props.viewer.accountId, label: 'You' },
-                    ...members()
+                    ...teamMembers(props.project.team_id)
                         .filter((m) => m.account_id !== props.viewer.accountId)
                         .map((m) => ({ id: m.account_id, label: m.display_name })),
                 ]

@@ -15,7 +15,7 @@ import {
 import { MarkdownEditor } from '@/components/editor/MarkdownEditor'
 import { can, denial } from '@/features/auth'
 import { Button } from '@/components/ui/Button'
-import { ensureMembers, members } from '@/features/members/members'
+import { ensureMembers, ensureTeamMembers, memberName, teamMembers } from '@/features/members/members'
 import { Modal } from '@/components/ui/Modal'
 import { SkeletonBox, SkeletonLine } from '@/components/ui/Skeleton'
 import {
@@ -278,7 +278,12 @@ function TicketEditor(props: TicketEditorProps) {
     // The epic, sprint or milestone being made from this page (LAM-105): made
     // here, it is given to this ticket in the same step.
     const [makingParent, setMakingParent] = createSignal<Kind | null>(null)
-    onSettled(() => void ensureMembers())
+    // The team's people for the picker (ADR 0009); everyone's names for the rest of the page.
+    onSettled(() => {
+        void ensureMembers()
+        const team = teamId()
+        if (team) void ensureTeamMembers(team)
+    })
 
     const id = () => props.ticket.id
     const statuses = createMemo(() => statusesForProject(props.ticket.project_id))
@@ -535,16 +540,17 @@ function TicketEditor(props: TicketEditorProps) {
         )
     }
 
-    // Every workspace member (LAM-128), the viewer marked as "you". The viewer
-    // and the current assignee are listed even before the members list answers
-    // (or if the assignee has since left it), so the select never shows a
-    // value it has no option for.
+    // The members of the ticket's team (LAM-128, ADR 0009: an assignee must be in it), the
+    // viewer marked as "you". The viewer and the current assignee are listed even before the
+    // list answers (or if the assignee is no longer someone this account can see), so the
+    // select never shows a value it has no option for.
     const assigneeOptions = createMemo(() => {
         const me = props.viewer.accountId
         const current = props.ticket.assignee_id
         const people = new Map<string, string>([[me, `${props.viewer.displayName} (you)`]])
-        for (const m of members()) if (m.account_id !== me) people.set(m.account_id, m.display_name)
-        if (current !== null && !people.has(current)) people.set(current, 'Someone else')
+        const team = teamId()
+        for (const m of team ? teamMembers(team) : []) if (m.account_id !== me) people.set(m.account_id, m.display_name)
+        if (current !== null && !people.has(current)) people.set(current, memberName(current) ?? 'Someone else')
         return [...people].map(([value, label]) => ({ value, label }))
     })
 

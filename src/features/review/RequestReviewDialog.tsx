@@ -2,7 +2,7 @@ import { createSignal, For, onSettled, Show } from 'solid-js'
 
 import { Modal } from '@/components/ui/Modal'
 import { TextArea } from '@/components/ui/TextArea'
-import { loadMembers, members } from '@/features/members/members'
+import { loadMembers, loadTeamMembers, members, teamMembers } from '@/features/members/members'
 
 import { createReviewRequest, type ReviewRequest } from './api'
 import { Checkbox } from '@/components/ui/Checkbox'
@@ -11,7 +11,7 @@ import { Checkbox } from '@/components/ui/Checkbox'
 ┌─ review ────────────────────────────────────────
 │  the dialog behind "Request review": a note and the people to ask
 ├─ out ───────────────────────────────────────────
-│      RequestReviewDialog   <RequestReviewDialog quote range accountId documentId fieldId onDone onClose />
+│      RequestReviewDialog   <RequestReviewDialog quote range accountId teamId documentId fieldId onDone onClose />
 */
 // Mount to open, unmount to close (like Modal). The same Idempotency-Key is
 // used for every attempt made from one opening, so pressing the button again
@@ -30,6 +30,10 @@ type Props = {
     end: number
     /** The signed-in account: not offered, since they are the one asking. */
     accountId: string
+    /** The document's team (its own, or its project's). A reviewer must be in it (ADR 0009), so
+     *  only its people are offered. Null for a document of no team: then everyone who shares
+     *  a team with the asker, as the server allows the creator's teammates. */
+    teamId?: string | null
     onDone: (request: ReviewRequest) => void
     onClose: () => void
 }
@@ -43,11 +47,13 @@ export function RequestReviewDialog(props: Props) {
     const [unavailable, setUnavailable] = createSignal(false)
 
     onSettled(() => {
-        void loadMembers().then((found) => setUnavailable(!found && members().length === 0))
+        const team = props.teamId
+        if (team) void loadTeamMembers(team).then((found) => setUnavailable(!found && teamMembers(team).length === 0))
+        else void loadMembers().then((found) => setUnavailable(!found && members().length === 0))
     })
 
     const people = () =>
-        members()
+        (props.teamId ? teamMembers(props.teamId) : members())
             .filter((member) => member.account_id !== props.accountId)
             .toSorted((a, b) => a.display_name.localeCompare(b.display_name))
     const toggle = (id: string) =>

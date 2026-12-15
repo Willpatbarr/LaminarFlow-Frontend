@@ -30,6 +30,8 @@ import './review.css'
 export type ReviewContext = {
     documentId: string
     accountId: string
+    /** The document's team, its own or its project's; null for none. Reviewers are offered from it. */
+    teamId?: string | null
     /** False while there are changes the server has not got: the range would be measured against old text. */
     canRequest: boolean
     /** The open requests on this field. */
@@ -157,6 +159,7 @@ export function ReviewableField(props: Props) {
                         start={range().start}
                         end={range().end}
                         accountId={props.accountId}
+                        teamId={props.teamId}
                         onDone={() => {
                             setAsking(null)
                             props.onAsked('Review requested.')
