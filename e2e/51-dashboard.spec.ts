@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 
-import { connectionIs, expect, fields, newAccount, projectOf, serverCreate, signedInAs, signInThroughForm, test, unique } from './support/app'
+import { connectionIs, expect, fields, newAccount, projectOf, serverCreate, signedInAs, signInThroughForm, test, unique, type Account } from './support/app'
 
 // The dashboard (LFW-2) against the real server: it starts empty, takes a project and every
 // kind of piece, moves and removes them, keeps them over a reload, and shows a change made
@@ -8,10 +8,10 @@ import { connectionIs, expect, fields, newAccount, projectOf, serverCreate, sign
 
 const panel = (page: Page, name: string) => page.getByRole('dialog', { name })
 
-async function dashboardOf(page: Page) {
-    const response = await page.request.get('/api/v1/dashboard')
-    expect(response.ok()).toBe(true)
-    return (await response.json()) as { version: number; projects: { project_id: string; pieces: { kind: string }[] }[] }
+/** What the server holds, as the account reads it over the API. */
+async function dashboardOf(account: Account) {
+    const { data } = await account.api.GET('/api/v1/dashboard')
+    return data!
 }
 
 test('starts empty, takes a project and each kind of piece, and keeps them', async ({ page, context, baseURL }) => {
@@ -64,7 +64,7 @@ test('starts empty, takes a project and each kind of piece, and keeps them', asy
     await page.getByRole('button', { name: 'Done', exact: true }).click()
 
     const pieces = ['pin', 'count', 'milestone', 'progress']
-    await expect.poll(async () => (await dashboardOf(page)).projects[0]?.pieces.map((one) => one.kind)).toEqual(pieces)
+    await expect.poll(async () => (await dashboardOf(owner)).projects[0]?.pieces.map((one) => one.kind)).toEqual(pieces)
 
     // Kept: a reload shows the same, and each tile opens what it shows.
     await page.reload()
@@ -113,4 +113,27 @@ test('an old link to the ticket list lands on /tickets with what it carried, aft
     await signInThroughForm(page, owner)
     await expect(page).toHaveURL(/\/tickets\?group=status&sort=title$/)
     await expect(page.getByRole('heading', { name: 'Tickets', level: 1 })).toBeVisible()
+})
+
+test('an edit made offline shows at once and reaches the server when the connection is back', async ({ page, context, baseURL }) => {
+    const owner = await newAccount('dash')
+    const world = await projectOf(owner)
+    await signedInAs(context, owner, baseURL!)
+    await page.goto('/')
+    await connectionIs(page, 'Connected')
+    // The first list has landed: the project is there to pick.
+    await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible()
+    await expect(page.getByRole('complementary').getByRole('link', { name: world.projectName })).toBeVisible()
+
+    await context.setOffline(true)
+    await connectionIs(page, 'Offline')
+    await page.getByRole('button', { name: 'Add a project' }).click()
+    await panel(page, 'Add a project').getByRole('button', { name: new RegExp(world.projectName) }).click()
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('region', { name: world.projectName })).toBeVisible()
+    expect((await dashboardOf(owner)).projects).toEqual([])
+
+    await context.setOffline(false)
+    await connectionIs(page, 'Connected')
+    await expect.poll(async () => (await dashboardOf(owner)).projects.map((box) => box.project_id)).toEqual([world.projectId])
 })

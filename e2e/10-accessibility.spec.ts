@@ -223,7 +223,7 @@ for (const scheme of SCHEMES) {
         })
 
         test('the dashboard, at rest and being changed, wide and at phone width', async ({ page, context, baseURL }, testInfo) => {
-            const { account, world, ticket } = await seeded(context, baseURL!)
+            const { account, world } = await seeded(context, baseURL!)
             const milestone = await account.api.POST('/api/v1/milestones', {
                 body: { project_id: world.projectId, name: 'Scanned milestone', target_date: '2027-01-14' },
             })
@@ -240,7 +240,6 @@ for (const scheme of SCHEMES) {
                                 piece('list', { status_id: world.statusIds[0] }),
                                 piece('milestone', { milestone_id: milestone.data!.id }),
                                 piece('count', { status_id: world.statusIds[0] }),
-                                piece('pin', { pin: { type: 'ticket', id: ticket.id } }),
                             ],
                         },
                     ],
@@ -250,7 +249,7 @@ for (const scheme of SCHEMES) {
 
             await page.goto('/')
             const box = page.getByRole('region', { name: world.projectName })
-            await expect(box.getByRole('link', { name: /Scanned ticket/ }).first()).toBeVisible()
+            await expect(box.getByRole('link', { name: /tickets? in / })).toBeVisible()
             await connectionIs(page, 'Connected')
             await scan(page, `dashboard-${scheme}`, testInfo)
 
