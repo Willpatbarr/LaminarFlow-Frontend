@@ -11,7 +11,7 @@ test('find a ticket by title and open it without the mouse', async ({ page, cont
     const ticket = await serverCreate(account, world.projectId, fields(title))
 
     await signedInAs(context, account, baseURL!)
-    await page.goto('/')
+    await page.goto('/tickets')
     await listLoaded(page)
     await connectionIs(page, 'Connected')
 
@@ -75,7 +75,7 @@ test('Escape closes it and the New ticket command opens the dialog', async ({ pa
     const account = await newAccount('palette3')
     await projectOf(account)
     await signedInAs(context, account, baseURL!)
-    await page.goto('/')
+    await page.goto('/tickets')
     await listLoaded(page)
     await connectionIs(page, 'Connected')
 
@@ -94,7 +94,7 @@ test('the New document command makes a document and opens it', async ({ page, co
     const account = await newAccount('palette4')
     await projectOf(account)
     await signedInAs(context, account, baseURL!)
-    await page.goto('/')
+    await page.goto('/tickets')
     await listLoaded(page)
 
     await page.keyboard.press('Control+k')
@@ -111,7 +111,7 @@ test('the Search button opens the palette and focus returns to it on Escape; Ctr
     const title = unique('Heron census')
     await serverCreate(account, world.projectId, fields(title))
     await signedInAs(context, account, baseURL!)
-    await page.goto('/')
+    await page.goto('/tickets')
     await listLoaded(page)
 
     const button = page.getByRole('button', { name: 'Search', exact: false }).first()
@@ -136,7 +136,7 @@ test.describe('on a phone', () => {
         const title = unique('Egret census')
         const ticket = await serverCreate(account, world.projectId, fields(title))
         await signedInAs(context, account, baseURL!)
-        await page.goto('/')
+        await page.goto('/tickets')
         await listLoaded(page)
 
         const topbarSearch = page.locator('.app-shell__topbar').getByRole('button', { name: 'Search' })

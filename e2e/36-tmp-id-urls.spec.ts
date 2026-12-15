@@ -36,7 +36,7 @@ test('new epic, sprint, milestone and saved view: no tmp_ in the address after s
     }
 
     // A saved view: the address names it by its real id, and the label survives.
-    await page.goto('/')
+    await page.goto('/tickets')
     await expect(page.getByRole('button', { name: 'New ticket' })).toBeEnabled()
     await page.getByRole('button', { name: 'Save view' }).click()
     const save = page.getByRole('dialog', { name: /Save .* view/ })
