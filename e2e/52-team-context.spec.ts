@@ -218,3 +218,37 @@ test.describe('at phone width', () => {
         await expect(page.getByRole('link', { name: 'Sky epic' })).toHaveCount(0)
     })
 })
+
+// The picker opened while the first lists are still on their way (a slow machine, or CI):
+// it stays open, says it is loading, fills in and lands on the right level (LFW-3 follow-up).
+test('the project picker opened during the first load stays open and fills in', async ({ page, context, baseURL }) => {
+    const owner = await newAccount('context-slow')
+    const { red, blue } = await twoTeams(owner)
+    await signedInAs(context, owner, baseURL!)
+    // Picked last time: Blue.
+    await page.goto(`/documents?team=${blue.id}`)
+    await expect(documents(page).getByRole('link', { name: 'Blue handbook' })).toBeVisible()
+
+    // A fresh tab, with the first lists held back.
+    const slow = await context.newPage()
+    for (const list of ['teams', 'projects', 'documents']) {
+        await slow.route(`**/api/v1/${list}/list`, async (route) => {
+            await new Promise((resolve) => setTimeout(resolve, 1500))
+            await route.continue()
+        })
+    }
+    await slow.goto('/documents')
+    await slow.getByLabel('Project', { exact: true }).click()
+    const panel = slow.getByRole('dialog', { name: 'Project', exact: true })
+    await expect(panel.getByRole('status')).toHaveText('Loading teams…')
+    // The lists arrive: still open, on Blue's projects, its first item focused.
+    await expect(panel.getByRole('button', { name: blue.projects[0].name })).toBeVisible()
+    await expect(panel.getByRole('button', { name: `All projects in ${blue.name}` })).toBeFocused()
+    await panel.getByRole('button', { name: 'Back to the teams' }).click()
+    await panel.getByRole('button', { name: `${red.name}, 2 projects` }).click()
+    await panel.getByRole('button', { name: red.projects[0].name }).click()
+    await expect(panel).toHaveCount(0)
+    await expect(slow).toHaveURL(new RegExp(`/documents\\?team=${red.id}&project=${red.projects[0].id}$`))
+    await expect(documents(slow).getByRole('link', { name: 'Apple spec' })).toBeVisible()
+    await slow.close()
+})
