@@ -48,13 +48,18 @@ export function boardSearch(filter: FilterGroup | undefined, viewId?: string | n
     return params
 }
 
-/** Where opening this saved view goes. */
-export function viewUrl(view: Pick<SavedView, 'id' | 'layout' | 'board_id' | 'config'>): string {
+/** Where opening this saved view goes. A list view carries its team or project in the
+ *  address (LFW-3), so it opens on what it was saved from whatever is picked. */
+export function viewUrl(
+    view: Pick<SavedView, 'id' | 'layout' | 'board_id' | 'config'> & Partial<Pick<SavedView, 'team_id' | 'project_id'>>,
+): string {
     const config = configOf(view)
     if (view.layout === 'board' && view.board_id) {
         return `/boards/${encodeURIComponent(view.board_id)}?${boardSearch(config.filter, view.id)}`
     }
     const params = toSearch(config)
+    if (view.project_id) params.set('project', view.project_id)
+    else if (view.team_id) params.set('team', view.team_id)
     params.set(VIEW_PARAM, view.id)
     return `/tickets?${params}`
 }

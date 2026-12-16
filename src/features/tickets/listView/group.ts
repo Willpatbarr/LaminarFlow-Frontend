@@ -2,6 +2,8 @@ import type { Status, Ticket } from '@/sync'
 
 import { memberName } from '@/features/members/members'
 
+import { statusGroup, type TeamLike } from '@/features/context/rules'
+
 import type { Lookups } from './evaluate'
 
 /*
@@ -28,13 +30,16 @@ export type TicketGroup = {
 
 export const UNGROUPED = 'all'
 
-type Bucket = { key: string; title: string; status: Status | null; order: string | number; none?: true }
+type Bucket = { key: string; title: string; status: Status | null; order: string | number | [string, number]; none?: true }
 
 export function buildGroups(
     tickets: Ticket[],
     field: string | undefined,
     lookups: Lookups,
     viewerId: string,
+    /** The teams the list spans (LFW-3): with more than one, each team's statuses are its
+     *  own groups, named "In progress · Team" and ordered by team, then board order. */
+    teams: { all: readonly TeamLike[]; shown: number } = { all: [], shown: 1 },
 ): TicketGroup[] {
     if (field === undefined) {
         return tickets.length === 0 ? [] : [{ key: UNGROUPED, title: 'Tickets', status: null, tickets }]
@@ -44,9 +49,15 @@ export function buildGroups(
         switch (field) {
             case 'status': {
                 const status = lookups.statuses.find((s) => s.id === ticket.status_id) ?? null
-                return status
-                    ? { key: status.id, title: status.name, status, order: status.position }
-                    : { key: 'none', title: 'No status', status: null, order: 0, none: true }
+                if (!status) return { key: 'none', title: 'No status', status: null, order: 0, none: true }
+                const { title, order } = statusGroup(status, teams.all, teams.shown)
+                // Board order; across teams, teams by name first and board order within each.
+                return {
+                    key: status.id,
+                    title,
+                    status,
+                    order: teams.shown > 1 ? order : status.position,
+                }
             }
             case 'assignee': {
                 const id = ticket.assignee_id
@@ -80,6 +91,7 @@ export function buildGroups(
         if (a.bucket.none || b.bucket.none) return Number(!!a.bucket.none) - Number(!!b.bucket.none)
         const x = a.bucket.order
         const y = b.bucket.order
+        if (Array.isArray(x) && Array.isArray(y)) return x[0].localeCompare(y[0]) || x[1] - y[1]
         if (typeof x === 'number' && typeof y === 'number') return x === y ? 0 : x < y ? -1 : 1
         return String(x).localeCompare(String(y))
     })

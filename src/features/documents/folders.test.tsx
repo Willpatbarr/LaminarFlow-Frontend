@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { connectSyncToSession, sync, wipeLocalData } from '@/sync'
 import { doc, docBody, listRoutes } from '@/sync/testing/harness'
+import { pickProject } from '@/testing/pickers'
 import { openApp, startAnonymous } from '@/testing/app'
 import { bodyOf, ok } from '@/testing/fetch'
 
@@ -162,7 +163,7 @@ describe('folders elsewhere', () => {
         await waitFor(() => expect(puts).toHaveLength(1))
         expect(puts[0]).toMatchObject({ folder_id: null })
 
-        await user.selectOptions(screen.getByLabelText('Project'), '')
+        await pickProject(user, 'Project', 'Team-wide (no project)')
         await waitFor(() => expect(puts).toHaveLength(2))
         expect(puts[1]).toMatchObject({ project_id: null, folder_id: null })
         expect(screen.queryByLabelText('Folder')).not.toBeInTheDocument()

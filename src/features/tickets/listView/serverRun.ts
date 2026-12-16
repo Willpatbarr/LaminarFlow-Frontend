@@ -22,16 +22,20 @@ const PAGE = 200
 // the answer is unknown rather than partial.
 const MAX_PAGES = 50
 
-/** The user's filter, narrowed to one project. The project is the list's scope,
- *  not part of the view, so it is added here and never saved with the config. */
-export function scoped(projectId: string, filter: FilterGroup): FilterGroup {
-    const project = { field: 'project', op: 'eq', value: projectId }
+/** The user's filter, narrowed to one project, or to several (a team's, or every team's:
+ *  LFW-3). The projects are the list's scope, not part of the view, so they are added
+ *  here and never saved with the config. */
+export function scoped(projectId: string | readonly string[], filter: FilterGroup): FilterGroup {
+    const project =
+        typeof projectId === 'string' || projectId.length === 1
+            ? { field: 'project', op: 'eq', value: typeof projectId === 'string' ? projectId : projectId[0] }
+            : { field: 'project', op: 'in', value: [...projectId] }
     return filter.op === 'and'
         ? { op: 'and', conditions: [project, ...(filter.conditions ?? [])], groups: filter.groups }
         : { op: 'and', conditions: [project], groups: [filter] }
 }
 
-export async function serverMatches(projectId: string, filter: FilterGroup): Promise<Set<string> | null> {
+export async function serverMatches(projectId: string | readonly string[], filter: FilterGroup): Promise<Set<string> | null> {
     const ids = new Set<string>()
     let cursor: string | undefined
     try {

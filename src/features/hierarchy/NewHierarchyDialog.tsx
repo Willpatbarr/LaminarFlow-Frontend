@@ -3,6 +3,7 @@ import { createEffect, createSignal, Show, untrack } from 'solid-js'
 import { Input } from '@/components/ui/Input'
 import { Modal } from '@/components/ui/Modal'
 import { TextArea } from '@/components/ui/TextArea'
+import { ProjectPicker } from '@/features/context/ProjectPicker'
 import { createEpic, createMilestone, createSprint, sprintsForProject, sync } from '@/sync'
 
 import { descriptionCount, nameCount, overMessage } from '../tickets/limits'
@@ -14,7 +15,12 @@ type Created = { id: string; name: string }
 
 type NewHierarchyDialogProps = {
     kind: Kind
-    projectId: string
+    /** The project it starts on (LFW-3); null asks for one. */
+    projectId: string | null
+    /** The team the project list opens on when no project is given. */
+    teamId?: string | null
+    /** The project cannot be changed here (the ticket page makes one for its own project). */
+    fixed?: boolean
     /** Called with the new row (under its temporary id until the server answers),
      *  before the dialog closes. */
     onCreated?: (row: Created) => void
@@ -29,6 +35,10 @@ type NewHierarchyDialogProps = {
 // the create first).
 export function NewHierarchyDialog(props: NewHierarchyDialogProps) {
     const info = () => KINDS[props.kind]
+    const [projectId, setProjectId] = createSignal<string | null>(untrack(() => props.projectId))
+    const [teamId, setTeamId] = createSignal<string | null>(
+        untrack(() => sync.projects.find((project) => project.id === props.projectId)?.team_id ?? props.teamId ?? null),
+    )
     const [name, setName] = createSignal('')
     const [description, setDescription] = createSignal('')
     // A new sprint opens with dates (LAM-222): the start is today, or the day after
@@ -37,12 +47,12 @@ export function NewHierarchyDialog(props: NewHierarchyDialogProps) {
     const [length, setLength] = createSignal(DEFAULT_SPRINT_DAYS)
     // Read once, as the dialog opens: sprints made while it is open do not move the start.
     const [start, setStart] = createSignal(
-        untrack(() => (props.kind === 'sprint' ? defaultSprintStart(sprintsForProject(props.projectId), localToday()) : '')),
+        untrack(() => (props.kind === 'sprint' && projectId() ? defaultSprintStart(sprintsForProject(projectId()!), localToday()) : '')),
     )
     const [endChosen, setEnd] = createSignal<string | null>(null)
     const end = () => endChosen() ?? (props.kind === 'sprint' && start() ? defaultSprintEnd(start(), length()) : '')
     createEffect(
-        () => (props.kind === 'sprint' ? sync.projects.find((project) => project.id === props.projectId)?.team_id : undefined),
+        () => (props.kind === 'sprint' ? sync.projects.find((project) => project.id === projectId())?.team_id : undefined),
         (teamId) => {
             if (!teamId) return
             let current = true
@@ -62,12 +72,13 @@ export function NewHierarchyDialog(props: NewHierarchyDialogProps) {
     const datesBackwards = () =>
         props.kind === 'sprint' && start() !== '' && end() !== '' && end() < start() ? 'The end cannot be before the start.' : undefined
     const blocked = () =>
-        saving() || name().trim() === '' || nameOver() !== undefined || descriptionOver() !== undefined || datesBackwards() !== undefined
+        saving() ||
+        !projectId() || name().trim() === '' || nameOver() !== undefined || descriptionOver() !== undefined || datesBackwards() !== undefined
 
     async function create() {
         if (blocked()) return
         setSaving(true)
-        const project_id = props.projectId
+        const project_id = projectId()!
         const text = name().trim()
         let row: Created
         try {
@@ -94,6 +105,20 @@ export function NewHierarchyDialog(props: NewHierarchyDialogProps) {
             onConfirm={() => void create()}
             onCancel={props.onClose}
         >
+            <Show when={!props.fixed && (sync.projects.length > 1 || !projectId())}>
+                <ProjectPicker
+                    label="Project"
+                    value={{ team: teamId(), project: projectId() }}
+                    onChange={(choice) => {
+                        setTeamId(choice.team)
+                        if (choice.project === projectId()) return
+                        setProjectId(choice.project)
+                        // A sprint starts after the latest one of the project it is in.
+                        if (props.kind === 'sprint' && choice.project && endChosen() === null)
+                            setStart(defaultSprintStart(sprintsForProject(choice.project), localToday()))
+                    }}
+                />
+            </Show>
             <Input label="Name" value={name()} onInput={setName} required count={nameCount(name())} error={nameOver()} />
             <Show when={props.kind !== 'sprint'}>
                 <TextArea

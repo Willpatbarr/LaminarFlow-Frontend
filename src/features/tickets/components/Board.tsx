@@ -312,7 +312,7 @@ export function Board(props: BoardProps) {
                             onSaved={(saved) => navigate(`${location.pathname}?${boardSearch(config().filter, saved.id)}`, { replace: true })}
                             onRevert={(saved) => navigate(viewUrl(saved), { replace: true })}
                         />
-                        <ListControls config={config()} onChange={setFilter} project={found} viewer={props.viewer} filterOnly />
+                        <ListControls config={config()} onChange={setFilter} projects={[found]} viewer={props.viewer} filterOnly />
                     </>
                 )}
             </Show>

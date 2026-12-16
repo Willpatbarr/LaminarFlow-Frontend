@@ -1,7 +1,7 @@
 import { useNavigate } from '@solidjs/router'
 import { createSignal } from 'solid-js'
 
-import { joinTeam, projectsForTeam, selectProject, type Team } from '@/sync'
+import { joinTeam, projectsForTeam, rememberPick, type Team } from '@/sync'
 
 import { codeShapeProblem, describeJoinFailure, normalizeCode } from './inviteCode'
 import { announceJoined } from './joined'
@@ -11,16 +11,16 @@ import { announceJoined } from './joined'
 │  the state behind one invite code field: the no-team screen's and the dialog's
 ├─ out ───────────────────────────────────────────
 │      createJoin   { code, setCode, error, busy, ready, submit }
-│      openTeam     shows a team just joined: its first project's tickets, else its page
+│      openTeam     shows a team just joined: picks it (LFW-3) and opens its tickets, else its page
 */
 // The typed code lives only in this signal: it is not saved anywhere and not logged.
 
 export function openTeam(team: Team, navigate: (to: string) => void) {
-    const first = projectsForTeam(team.id)[0]
-    if (first) {
-        void selectProject(first.id)
-        navigate('/tickets')
-    } else navigate(`/teams/${team.id}`)
+    // Joining switches to the team: it becomes the pick, so every page starts on it. Kept
+    // as it is (not settled): the lists may not have caught up with the new team yet.
+    rememberPick({ team: team.id, project: null })
+    if (projectsForTeam(team.id).length > 0) navigate(`/tickets?team=${encodeURIComponent(team.id)}`)
+    else navigate(`/teams/${team.id}`)
 }
 
 export function createJoin(options: { onJoined?: (team: Team) => void } = {}) {

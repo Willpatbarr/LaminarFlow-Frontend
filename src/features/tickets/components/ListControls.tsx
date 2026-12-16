@@ -14,6 +14,7 @@ import {
     milestonesForProject,
     sprintsForProject,
     statusesForProject,
+    sync,
     type Project,
 } from '@/sync'
 
@@ -33,7 +34,7 @@ import { Checkbox } from '@/components/ui/Checkbox'
 ┌─ tickets ───────────────────────────────────────
 │  ListControls: the list's filter bar, sort, group and column picker (LAM-106)
 ├─ out ───────────────────────────────────────────
-│      ListControls   <ListControls config={…} onChange={…} project={…} viewer={…} />
+│      ListControls   <ListControls config={…} onChange={…} projects={…} viewer={…} />
 ├─ example ───────────────────────────────────────
 │      shows ListViewConfig and hands back a whole new one; where it is kept is the caller's
 */
@@ -45,7 +46,8 @@ import { Checkbox } from '@/components/ui/Checkbox'
 type ListControlsProps = {
     config: ListViewConfig
     onChange: (config: ListViewConfig) => void
-    project: Project
+    /** The projects on screen: one, a team's, or every team's (LFW-3). */
+    projects: Project[]
     viewer: Viewer
     /** Only the search and the filter panel: a board has its columns on the
      *  board itself, and its cards in their own order (LAM-118). */
@@ -80,8 +82,16 @@ const LEGEND: Record<PickField, string> = {
 export function ListControls(props: ListControlsProps) {
     const narrow = useNarrowScreen()
     const uid = createUniqueId()
-    // Assignees are the project's team's people (ADR 0009).
-    onSettled(() => void ensureTeamMembers(props.project.team_id))
+    // Assignees are the projects' teams' people (ADR 0009).
+    const teamIds = () => [...new Set(props.projects.map((project) => project.team_id))]
+    onSettled(() => {
+        for (const team of teamIds()) void ensureTeamMembers(team)
+    })
+    // Several teams: an option says whose it is, as two teams' "In progress" are two statuses.
+    const several = () => teamIds().length > 1
+    const teamName = (id: string) => sync.teams.find((team) => team.id === id)?.name ?? 'Another team'
+    const each = <T extends { id: string }>(read: (projectId: string) => T[]) =>
+        [...new Map(props.projects.flatMap((project) => read(project.id)).map((row) => [row.id, row])).values()]
     const model = () => fromGroup(props.config.filter)
     const columns = () => visibleColumns(props.config)
     const sortKey = () => props.config.sort?.[0]
@@ -126,25 +136,23 @@ export function ListControls(props: ListControlsProps) {
     }
 
     function options(field: PickField): Option[] {
-        const id = props.project.id
         switch (field) {
             case 'status':
-                return statusesForProject(id).map((s) => ({ id: s.id, label: s.name }))
-            case 'assignee':
-                return [
-                    { id: props.viewer.accountId, label: 'You' },
-                    ...teamMembers(props.project.team_id)
-                        .filter((m) => m.account_id !== props.viewer.accountId)
-                        .map((m) => ({ id: m.account_id, label: m.display_name })),
-                ]
+                return each(statusesForProject).map((s) => ({ id: s.id, label: several() ? `${s.name} · ${teamName(s.team_id)}` : s.name }))
+            case 'assignee': {
+                const people = new Map<string, string>()
+                for (const team of teamIds())
+                    for (const m of teamMembers(team)) if (m.account_id !== props.viewer.accountId) people.set(m.account_id, m.display_name)
+                return [{ id: props.viewer.accountId, label: 'You' }, ...[...people].map(([id, label]) => ({ id, label }))]
+            }
             case 'epic':
-                return epicsForProject(id).map((e) => ({ id: e.id, label: e.name }))
+                return each(epicsForProject).map((e) => ({ id: e.id, label: e.name }))
             case 'milestone':
-                return milestonesForProject(id).map((m) => ({ id: m.id, label: m.name }))
+                return each(milestonesForProject).map((m) => ({ id: m.id, label: m.name }))
             case 'label':
-                return labelsForProject(id).map((l) => ({ id: l.id, label: l.name }))
+                return each(labelsForProject).map((l) => ({ id: l.id, label: several() ? `${l.name} · ${teamName(l.team_id)}` : l.name }))
             case 'sprint':
-                return sprintsForProject(id).map((s) => ({ id: s.id, label: s.name }))
+                return each(sprintsForProject).map((s) => ({ id: s.id, label: s.name }))
         }
     }
 

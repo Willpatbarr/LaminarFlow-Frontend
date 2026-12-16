@@ -35,7 +35,11 @@ import { CreatedTicketToast } from '@/features/tickets/components/CreatedTicketT
 import { LogoutConfirm } from '@/features/syncstatus/components/LogoutConfirm'
 import { PendingChanges } from '@/features/syncstatus/components/PendingChanges'
 import { SyncTroubleToast } from '@/features/syncstatus/components/SyncTroubleToast'
-import { boardById, boardsForProject, currentProject, needsSetup, pendingSummary, savedViewsForTeam, statusesForProject, sync, unsyncedCount } from '@/sync'
+import { prefill, scopeOf, setPick, useAddressPick } from '@/features/context/pick'
+import { addressForTeamChange, ALL_TEAMS, teamChoices } from '@/features/context/rules'
+import { NewDocumentDialog } from '@/features/documents/components/NewDocumentDialog'
+import { closeDocumentAsk, documentAsk } from '@/features/documents/newDocument'
+import { boardById, boardsForProject, needsSetup, pendingSummary, savedViewsForTeam, sync, unsyncedCount } from '@/sync'
 
 import { usePageTitle } from './pageTitle'
 import { viewer } from './viewer'
@@ -91,6 +95,8 @@ export function AppLayout(props: RouteSectionProps) {
     useEditorLinks()
     // A temporary id in the address becomes the real one once the engine re-keys it.
     useRekeyRoute()
+    // The remembered team-and-project pick and the address follow each other (LFW-3).
+    useAddressPick()
     // Below 768px the nav is a drawer and the sync status lives in the top bar.
     const narrow = useNarrowScreen()
     const [confirmingLogout, setConfirmingLogout] = createSignal(false)
@@ -179,21 +185,14 @@ export function AppLayout(props: RouteSectionProps) {
 
     // The team in view comes from the URL, so a link to a team, a project or a
     // board always shows the right sidebar: /teams/:id names it, /projects/:id
-    // and /boards/:id name a project and so its team, and anywhere else it is
-    // the picked project's.
+    // and /boards/:id name a project and so its team, a list page names it in its
+    // query (`team=`, `project=`), and anywhere else it is the remembered pick (LFW-3).
+    // `scope().team` is a team id or ALL_TEAMS.
+    const scope = createMemo(() => scopeOf(location.pathname, location.search))
+    const allTeams = () => scope().team === ALL_TEAMS
     const activeTeamId = createMemo(() => {
-        const path = location.pathname
-        const team = /^\/teams\/([^/]+)/.exec(path)
-        if (team) return decodeURIComponent(team[1])
-        const project = /^\/projects\/([^/]+)/.exec(path)
-        const projectId = project ? decodeURIComponent(project[1]) : undefined
-        // A board names its project too, so its sidebar is its team's (the saved
-        // views listed there are the ones this board's own team shares).
-        const board = /^\/boards\/([^/]+)/.exec(path)
-        const boardProject = board ? boardById(decodeURIComponent(board[1]))?.project_id : undefined
-        const named = projectId ?? boardProject
-        const found = named ? sync.projects.find((p) => p.id === named) : currentProject()
-        return found?.team_id ?? currentProject()?.team_id ?? sync.teams[0]?.id
+        const team = scope().team
+        return team && team !== ALL_TEAMS ? team : undefined
     })
     // The project the URL is about (a project page, a board's project, or the /documents filter): where "New document"
     // files a document from the palette. Anywhere else there is no obvious project (team-wide).
@@ -210,17 +209,18 @@ export function AppLayout(props: RouteSectionProps) {
         }
         return null
     }
-    // Made in the picked project when it is the team in view's, else in the
-    // team's first one. Nothing can be made before there is a project.
-    const homeProject = () => {
-        const picked = currentProject()
-        if (picked && picked.team_id === activeTeamId()) return picked
-        return sync.projects.filter((p) => p.team_id === activeTeamId()).toSorted((a, b) => a.name.localeCompare(b.name))[0]
+    // What the shell's "new …" forms start on (LFW-3): the project in view, else the pick's
+    // project, else the team's only one; with none (several projects, All teams) the form asks.
+    const start = () => {
+        const inView = projectInView()
+        const project = inView ? sync.projects.find((p) => p.id === inView) : undefined
+        return project ? { team: project.team_id, project: project.id } : prefill(scope())
     }
     const homeBoard = () => {
-        const project = homeProject()
-        return project ? boardsForProject(project.id)[0] : undefined
+        const project = start().project
+        return project ? boardsForProject(project)[0] : undefined
     }
+    const canMake = () => sync.projects.length > 0
     // Shortcuts that belong to the shell. `C` is the fallback anywhere; the
     // ticket list binds its own, which wins while it is on screen.
     useShortcut('help.open', () => setHelping(true))
@@ -239,7 +239,7 @@ export function AppLayout(props: RouteSectionProps) {
     useShortcut(
         'ticket.new',
         () => setCreatingTicket(true),
-        () => homeProject() !== undefined,
+        canMake,
     )
     // Where the user is, for the top bar on a narrow screen: the nav entry the
     // path is under, else the project or saved view named in it.
@@ -268,20 +268,30 @@ export function AppLayout(props: RouteSectionProps) {
         return 'LaminarFlow'
     }
     const teams = createMemo(() => sync.teams.toSorted((a, b) => a.name.localeCompare(b.name)))
+    const teamNameOf = (id: string) => teams().find((team) => team.id === id)?.name ?? ''
+    // The team's projects; under All teams, every team's, under a heading per team.
     const projectLinks = () =>
-        sync.projects
-            .filter((project) => project.team_id === activeTeamId())
-            .toSorted((a, b) => a.name.localeCompare(b.name))
-            .map((project) => ({ label: project.name, href: `/projects/${project.id}` }))
+        allTeams()
+            ? teams().flatMap((team) =>
+                  sync.projects
+                      .filter((project) => project.team_id === team.id)
+                      .toSorted((a, b) => a.name.localeCompare(b.name))
+                      .map((project) => ({ label: project.name, href: `/projects/${project.id}`, group: team.name })),
+              )
+            : sync.projects
+                  .filter((project) => project.team_id === activeTeamId())
+                  .toSorted((a, b) => a.name.localeCompare(b.name))
+                  .map((project) => ({ label: project.name, href: `/projects/${project.id}` }))
 
     // The team's saved views, one link each. A private one gets a lock (LAM-227); both
     // say their scope in their name. The server sends a person only their own private
     // views, so the mark is a reminder, not a filter.
     const viewLinks = () =>
-        savedViewsForTeam(activeTeamId() ?? '').map((view) => ({
+        (allTeams() ? teams().flatMap((team) => savedViewsForTeam(team.id)) : savedViewsForTeam(activeTeamId() ?? '')).map((view) => ({
             label: view.name,
             href: `/views/${view.id}`,
             scope: view.is_shared ? ('team' as const) : ('private' as const),
+            group: allTeams() ? teamNameOf(view.team_id) : undefined,
         }))
 
     // The sidebar's create actions: an epic, sprint or milestone in the home project, and
@@ -289,7 +299,7 @@ export function AppLayout(props: RouteSectionProps) {
     const activeTeam = () => teams().find((t) => t.id === activeTeamId())
     const createActions = () => {
         const items: NonNullable<ComponentProps<typeof SideNav>['create']> =
-            homeProject() && can('ticket:write')
+            canMake() && can('ticket:write')
                 ? (['epic', 'sprint', 'milestone'] as const).map((kind) => ({
                       label: `New ${KINDS[kind].singular}`,
                       icon: kind,
@@ -297,7 +307,8 @@ export function AppLayout(props: RouteSectionProps) {
                   }))
                 : []
         if (sync.active && (teams().length > 0 || noTeam())) {
-            for (const action of contextActions({ can, team: activeTeam(), offline: sync.connection === 'offline' })) {
+            const team = activeTeam() ?? (allTeams() ? ('ask' as const) : undefined)
+            for (const action of contextActions({ can, team, offline: sync.connection === 'offline' })) {
                 items.push({ label: action.label, icon: action.icon, disabledReason: action.disabledReason, onClick: () => setMakingContext(action.kind) })
             }
             // Joining needs a connection too, but the dialog says so itself; the button stays live.
@@ -341,11 +352,16 @@ export function AppLayout(props: RouteSectionProps) {
                     <SideNav
                         links={links()}
                         teams={
-                            teams().length > 0 && activeTeamId()
+                            teams().length > 0 && scope().team
                                 ? {
-                                      options: teams().map((t) => ({ value: t.id, label: t.name })),
-                                      value: activeTeamId()!,
-                                      onChange: (id) => navigate(`/teams/${id}`),
+                                      options: teamChoices(teams()),
+                                      value: scope().team!,
+                                      onChange: (id) => {
+                                          // The pick changes now; a page that shows it follows.
+                                          setPick({ team: id, project: null })
+                                          const to = addressForTeamChange(location.pathname, location.search, id)
+                                          if (to) navigate(to)
+                                      },
                                   }
                                 : undefined
                         }
@@ -401,24 +417,23 @@ export function AppLayout(props: RouteSectionProps) {
                 </LeaveContext>
             </AppShell>
             <CommandPalette
-                documentTarget={() => ({ projectId: projectInView() })}
-                onNewTicket={homeProject() && can('ticket:write') ? () => setCreatingTicket(true) : undefined}
+                documentTarget={() => ({ projectId: projectInView(), teamId: activeTeamId() ?? null })}
+                onNewTicket={canMake() && can('ticket:write') ? () => setCreatingTicket(true) : undefined}
             />
-            <Show when={creatingTicket() && homeProject()}>
-                <NewTicketDialog
-                    projectId={homeProject()!.id}
-                    statuses={statusesForProject(homeProject()!.id)}
-                    statusId={statusesForProject(homeProject()!.id)[0]?.id ?? null}
-                    onClose={() => setCreatingTicket(false)}
-                />
+            <Show when={creatingTicket() && canMake()}>
+                <NewTicketDialog projectId={start().project} teamId={start().team} onClose={() => setCreatingTicket(false)} />
+            </Show>
+            <Show when={documentAsk()}>
+                {(ask) => <NewDocumentDialog aspectTypeId={ask().aspectTypeId} onClose={closeDocumentAsk} />}
             </Show>
             <Show when={helping()}>
                 <ShortcutHelp onClose={() => setHelping(false)} />
             </Show>
-            <Show when={making() && homeProject()}>
+            <Show when={making() && canMake()}>
                 <NewHierarchyDialog
                     kind={making()!}
-                    projectId={homeProject()!.id}
+                    projectId={start().project}
+                    teamId={start().team}
                     onCreated={(row) => navigate(`${KINDS[making()!].path}/${row.id}`)}
                     onClose={() => setMaking(null)}
                 />
@@ -434,16 +449,13 @@ export function AppLayout(props: RouteSectionProps) {
             <Show when={joining()}>
                 <JoinTeamDialog onClose={() => setJoining(false)} />
             </Show>
-            <Show when={makingContext() === 'project' && activeTeam()}>
-                {(team) => (
-                    <NewContextDialog
-                        kind="project"
-                        teamId={team().id}
-                        teamName={team().name}
-                        onCreated={(id) => navigate(`/projects/${id}`)}
-                        onClose={() => setMakingContext(null)}
-                    />
-                )}
+            <Show when={makingContext() === 'project' && (activeTeam() || allTeams())}>
+                <NewContextDialog
+                    kind="project"
+                    teamId={activeTeam()?.id ?? null}
+                    onCreated={(id) => navigate(`/projects/${id}`)}
+                    onClose={() => setMakingContext(null)}
+                />
             </Show>
             <Show when={confirmingLogout()}>
                 <LogoutConfirm

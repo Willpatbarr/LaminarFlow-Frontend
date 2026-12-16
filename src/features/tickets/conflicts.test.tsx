@@ -378,7 +378,7 @@ describe('an archive that collided with an edit', () => {
 
         await waitFor(() => expect(sync.outbox).toEqual([]))
         expect(deletes).toHaveLength(2)
-        expect(opened.get()).toBe('/tickets')
+        expect(opened.get()).toBe('/tickets?team=team-1')
         expect(sync.tickets).toEqual([])
     })
 })

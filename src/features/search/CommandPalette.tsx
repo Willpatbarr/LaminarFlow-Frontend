@@ -2,7 +2,7 @@ import { useNavigate } from '@solidjs/router'
 import { Portal } from '@solidjs/web'
 import { createEffect, createMemo, createSignal, createUniqueId, For, onCleanup, onSettled, Show } from 'solid-js'
 
-import { makeDocument } from '@/features/documents/newDocument'
+import { newDocument } from '@/features/documents/newDocument'
 import { useShortcut } from '@/features/shortcuts'
 import { setTheme, THEMES } from '@/features/theme'
 import { sync, ticketIdentifier, type Ticket } from '@/sync'
@@ -150,7 +150,7 @@ type PaletteProps = {
     /** Offered as a command when the app can make a ticket here. */
     onNewTicket?: () => void
     /** Where "New document" files it: the project in view, else team-wide. Absent: team-wide. */
-    documentTarget?: () => { projectId: string | null }
+    documentTarget?: () => { projectId: string | null; teamId?: string | null }
 }
 
 export function CommandPalette(props: PaletteProps) {
@@ -217,7 +217,7 @@ function Palette(props: PaletteProps & { onClose: () => void }) {
             out.push({
                 key: 'command:new-document',
                 kind: 'command',
-                run: () => void makeDocument(navigate, props.documentTarget?.()),
+                run: () => void newDocument(navigate, props.documentTarget?.()),
                 label: [{ text: 'New document', mark: false }],
                 detail: [],
             })

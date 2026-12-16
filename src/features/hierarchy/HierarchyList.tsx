@@ -1,22 +1,16 @@
-import { useNavigate } from '@solidjs/router'
-import { createSignal, For, Show } from 'solid-js'
+import { useLocation, useNavigate } from '@solidjs/router'
+import { createMemo, createSignal, For, Show } from 'solid-js'
 
 import { denial } from '@/features/auth'
 import { Button } from '@/components/ui/Button'
 import { ListBar, ListBars, MetaChip } from '@/components/ui/ListBar'
 import { PageActions, PageLayout } from '@/components/ui/PageLayout'
 import { ProgressBar } from '@/components/ui/ProgressBar'
-import { Select } from '@/components/ui/Select'
 import { session } from '@/features/auth'
-import {
-    currentProject,
-    epicsForProject,
-    isLoading,
-    milestonesForProject,
-    selectProject,
-    sprintsForProject,
-    sync,
-} from '@/sync'
+import { prefill, scopeOf, scopeProjectsOf } from '@/features/context/pick'
+import { ProjectPicker, type ProjectChoice } from '@/features/context/ProjectPicker'
+import { addressWithPick, ALL_TEAMS } from '@/features/context/rules'
+import { epicsForProject, isLoading, milestonesForProject, sprintsForProject, sync } from '@/sync'
 
 import { doneStatusIds } from './ScopedTickets'
 import { NewHierarchyDialog } from './NewHierarchyDialog'
@@ -28,14 +22,38 @@ import '../tickets/components/tickets.css'
 const itemsFor = (kind: Kind, projectId: string) =>
     kind === 'epic' ? epicsForProject(projectId) : kind === 'sprint' ? sprintsForProject(projectId) : milestonesForProject(projectId)
 
-// /epics, /sprints, /milestones: every one of the picked project's, to open or
-// to make. An empty list is a fact about the project, not a problem to fix.
+type Row = Item & { project_id: string; start_date?: string | null; end_date?: string | null }
+
+// /epics, /sprints, /milestones: every one in view, to open or to make. In view is the
+// address's team or project, else the remembered pick (LFW-3): one project's, a team's
+// projects', or every team's. An empty list is a fact about the project, not a problem to fix.
 export function HierarchyList(props: { kind: Kind }) {
     const info = () => KINDS[props.kind]
     const navigate = useNavigate()
+    const location = useLocation()
     const [creating, setCreating] = createSignal(false)
     const busy = () => session.status === 'unknown' || isLoading()
     const title = () => info().plural[0].toUpperCase() + info().plural.slice(1)
+    const scope = createMemo(() => scopeOf(location.pathname, location.search))
+    const projects = createMemo(() => scopeProjectsOf(scope()))
+    const items = createMemo<Row[]>(() => projects().flatMap((project) => itemsFor(props.kind, project.id) as Row[]))
+    // Several projects: each row says whose it is (and, across teams, which team).
+    const several = () => projects().length > 1
+    const whose = (projectId: string) => {
+        const project = sync.projects.find((candidate) => candidate.id === projectId)
+        if (!project) return undefined
+        const team = scope().team === ALL_TEAMS ? sync.teams.find((candidate) => candidate.id === project.team_id)?.name : undefined
+        return team ? `${team} › ${project.name}` : project.name
+    }
+    const scopeName = () =>
+        sync.projects.find((project) => project.id === scope().project)?.name ??
+        (projects().length === 1 ? projects()[0].name : undefined) ??
+        sync.teams.find((team) => team.id === scope().team)?.name ??
+        'any team'
+    // Changing the page's own filter rewrites the address; that is not a place to go back to.
+    const choose = (choice: ProjectChoice) =>
+        navigate(`${location.pathname}${addressWithPick(location.search, { team: choice.team, project: choice.project })}`, { replace: true })
+    const start = () => prefill(scope())
 
     return (
         <PageLayout title={<h1 class="t-screen-title">{title()}</h1>}>
@@ -43,19 +61,17 @@ export function HierarchyList(props: { kind: Kind }) {
             <Show when={!busy() && sync.projects.length > 1}>
                 <div class="tickets__toolbar">
                     <div class="tickets__picker">
-                        <Select
+                        <ProjectPicker
                             label="Project"
-                            value={currentProject()?.id ?? ''}
-                            options={sync.projects
-                                .toSorted((a, b) => a.name.localeCompare(b.name))
-                                .map((project) => ({ value: project.id, label: project.name }))}
-                            onChange={(id) => void selectProject(id)}
+                            value={{ team: scope().team, project: scope().project }}
+                            onChange={choose}
+                            allow={{ allTeams: true, wholeTeam: true }}
                         />
                     </div>
                 </div>
             </Show>
             <PageActions>
-                <Button disabled={busy() || !currentProject()} disabledReason={denial('ticket:write', 'create this')} onClick={() => setCreating(true)}>
+                <Button disabled={busy() || sync.projects.length === 0} disabledReason={denial('ticket:write', 'create this')} onClick={() => setCreating(true)}>
                     New {info().singular}
                 </Button>
             </PageActions>
@@ -64,35 +80,32 @@ export function HierarchyList(props: { kind: Kind }) {
                     Loading {info().plural}…
                 </p>
             </Show>
-            <Show when={!busy() && currentProject()}>
-                {(project) => (
-                    <>
-                        <Show
-                            when={itemsFor(props.kind, project().id).length > 0}
-                            fallback={
-                                <div class="tickets__empty">
-                                    <p class="t-section">No {info().plural} in {project().name} yet</p>
-                                    <p class="t-body">Tickets do not need one. Make one with “New {info().singular}” when you want to group work.</p>
-                                </div>
-                            }
-                        >
-                            <Show
-                                when={props.kind === 'sprint'}
-                                fallback={<ItemList label={title()} kind={props.kind} projectId={project().id} items={itemsFor(props.kind, project().id)} />}
-                            >
-                                <SprintGroupsView projectId={project().id} items={itemsFor('sprint', project().id)} />
-                            </Show>
-                        </Show>
-                        <Show when={creating()}>
-                            <NewHierarchyDialog
-                                kind={props.kind}
-                                projectId={project().id}
-                                onCreated={(row) => navigate(`${info().path}/${row.id}`)}
-                                onClose={() => setCreating(false)}
-                            />
-                        </Show>
-                    </>
-                )}
+            <Show when={!busy() && sync.projects.length > 0}>
+                <Show
+                    when={items().length > 0}
+                    fallback={
+                        <div class="tickets__empty">
+                            <p class="t-section">No {info().plural} in {scopeName()} yet</p>
+                            <p class="t-body">Tickets do not need one. Make one with “New {info().singular}” when you want to group work.</p>
+                        </div>
+                    }
+                >
+                    <Show
+                        when={props.kind === 'sprint'}
+                        fallback={<ItemList label={title()} kind={props.kind} items={items()} whose={several() ? whose : undefined} />}
+                    >
+                        <SprintGroupsView items={items()} whose={several() ? whose : undefined} />
+                    </Show>
+                </Show>
+                <Show when={creating()}>
+                    <NewHierarchyDialog
+                        kind={props.kind}
+                        projectId={start().project}
+                        teamId={start().team}
+                        onCreated={(row) => navigate(`${info().path}/${row.id}`)}
+                        onClose={() => setCreating(false)}
+                    />
+                </Show>
             </Show>
           </section>
         </PageLayout>
@@ -101,7 +114,7 @@ export function HierarchyList(props: { kind: Kind }) {
 
 type Item = { id: string; name: string }
 
-function ItemList(props: { label: string; kind: Kind; projectId: string; items: Item[] }) {
+function ItemList(props: { label: string; kind: Kind; items: Row[]; whose?: (projectId: string) => string | undefined }) {
     return (
         <ListBars label={props.label}>
             <For each={props.items} keyed={(item) => item.id}>
@@ -109,8 +122,13 @@ function ItemList(props: { label: string; kind: Kind; projectId: string; items: 
                     <ListBar
                         href={`${KINDS[props.kind].path}/${item().id}`}
                         title={item().name}
-                        meta={<Summary kind={props.kind} id={item().id} projectId={props.projectId} row={item()} />}
-                        below={<ProgressRow kind={props.kind} id={item().id} projectId={props.projectId} row={item()} />}
+                        meta={
+                            <>
+                                <Show when={props.whose?.(item().project_id)}>{(name) => <MetaChip>{name()}</MetaChip>}</Show>
+                                <Summary kind={props.kind} id={item().id} projectId={item().project_id} row={item()} />
+                            </>
+                        }
+                        below={<ProgressRow kind={props.kind} id={item().id} projectId={item().project_id} row={item()} />}
                     />
                 )}
             </For>
@@ -136,7 +154,7 @@ const writePastOpen = (open: boolean) => {
 
 // Sprints by date: Current, Upcoming, No dates, and Past, which is collapsed to
 // a count by default (collapsed, never hidden) and remembered per device.
-function SprintGroupsView(props: { projectId: string; items: (Item & { start_date?: string | null; end_date?: string | null })[] }) {
+function SprintGroupsView(props: { items: Row[]; whose?: (projectId: string) => string | undefined }) {
     const groups = () => groupSprints(props.items, localToday())
     const [pastOpen, setPastOpen] = createSignal(readPastOpen())
     const toggle = () => {
@@ -158,7 +176,7 @@ function SprintGroupsView(props: { projectId: string; items: (Item & { start_dat
                             <h2 class="t-section" id={`sprints-${heading}`}>
                                 {heading}
                             </h2>
-                            <ItemList label={heading} kind="sprint" projectId={props.projectId} items={rows()} />
+                            <ItemList label={heading} kind="sprint" items={rows()} whose={props.whose} />
                         </section>
                     </Show>
                 )}
@@ -178,7 +196,7 @@ function SprintGroupsView(props: { projectId: string; items: (Item & { start_dat
                     </h2>
                     <div id="sprints-past">
                         <Show when={pastOpen()}>
-                            <ItemList label="Past" kind="sprint" projectId={props.projectId} items={groups().past} />
+                            <ItemList label="Past" kind="sprint" items={groups().past} whose={props.whose} />
                         </Show>
                     </div>
                 </section>

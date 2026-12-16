@@ -2,6 +2,7 @@ import { createSignal } from 'solid-js'
 
 import { Input } from '@/components/ui/Input'
 import { Modal } from '@/components/ui/Modal'
+import { ProjectPicker } from '@/features/context/ProjectPicker'
 
 import { codePoints, LIMITS, nameCount, overMessage } from '../limits'
 
@@ -15,7 +16,9 @@ import { codePoints, LIMITS, nameCount, overMessage } from '../limits'
 // yours until you say it is the team's.
 type SaveViewDialogProps = {
     layout: 'list' | 'board'
-    onSave: (view: { name: string; is_shared: boolean }) => void
+    /** A view belongs to a team: under All teams the dialog asks which (LFW-3). */
+    askTeam?: boolean
+    onSave: (view: { name: string; is_shared: boolean; team_id?: string }) => void
     onCancel: () => void
 }
 
@@ -23,6 +26,8 @@ export function SaveViewDialog(props: SaveViewDialogProps) {
     const [name, setName] = createSignal('')
     const [shared, setShared] = createSignal(false)
     const [touched, setTouched] = createSignal(false)
+    const [team, setTeam] = createSignal<string | null>(null)
+    const teamMissing = () => props.askTeam === true && team() === null
 
     const blank = () => name().trim() === ''
     const tooLong = () => overMessage('Name', nameCount(name()))
@@ -40,12 +45,22 @@ export function SaveViewDialog(props: SaveViewDialogProps) {
             confirm="Save view"
             onConfirm={() => {
                 setTouched(true)
-                if (invalid()) return
-                props.onSave({ name: name().trim(), is_shared: shared() })
+                if (invalid() || teamMissing()) return
+                props.onSave({ name: name().trim(), is_shared: shared(), ...(props.askTeam ? { team_id: team()! } : {}) })
             }}
             onCancel={props.onCancel}
         >
             <Input label="Name" value={name()} onInput={setName} error={error()} count={nameCount(name())} />
+            {props.askTeam ? (
+                <ProjectPicker
+                    label="Team"
+                    teamOnly
+                    placeholder="Choose a team"
+                    value={{ team: team(), project: null }}
+                    onChange={(choice) => setTeam(choice.team)}
+                    error={touched() && teamMissing() ? 'Choose the team the view belongs to.' : undefined}
+                />
+            ) : null}
             <fieldset class="save-view__who">
                 <legend class="t-body">Who can see it</legend>
                 <label class="t-body" for="save-view-only-me">

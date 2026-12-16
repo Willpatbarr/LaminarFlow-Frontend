@@ -1,0 +1,64 @@
+/* The project picker (LFW-3): a field like the Select, opening a list of teams, then of a
+ * team's projects. The list's rows are the row menu's. */
+.project-picker__field {
+  overflow: hidden;
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project-picker__field[data-empty='true'] {
+  color: var(--text-3);
+}
+
+.project-picker__panel {
+  display: grid;
+  min-width: 240px;
+}
+
+.project-picker__list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.project-picker__item {
+  width: 100%;
+}
+
+.project-picker__item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.project-picker__item[aria-current='true'] {
+  font-weight: 500;
+}
+
+.project-picker__name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project-picker__count {
+  color: var(--text-3);
+}
+
+.project-picker__back {
+  color: var(--text-2);
+}
+
+.project-picker__empty {
+  padding: var(--s-6) var(--s-8);
+  color: var(--text-3);
+}
+
+@media (pointer: coarse) {
+  .project-picker__item {
+    min-height: var(--touch-target);
+  }
+}

@@ -25,6 +25,10 @@ describe('contextActions (LAM-199)', () => {
         expect(contextActions({ can: holding('team:write', 'project:write'), offline: false }).map((a) => a.kind)).toEqual(['team'])
     })
 
+    it('asks for the team under All teams (LFW-3)', () => {
+        expect(contextActions({ can: holding('project:write'), team: 'ask', offline: false }).map((a) => a.label)).toEqual(['New project'])
+    })
+
     it('keeps the actions while offline, disabled with the reason', () => {
         const actions = contextActions({ can: holding('team:write', 'project:write'), team, offline: true })
         expect(actions).toHaveLength(2)

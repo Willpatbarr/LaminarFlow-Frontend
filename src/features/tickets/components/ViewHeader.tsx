@@ -2,9 +2,12 @@ import { createSignal, Show } from 'solid-js'
 
 import { PageSubnav } from '@/components/ui/PageLayout'
 import { useShortcut } from '@/features/shortcuts/registry'
-import { statusesForProject, type Project, type SavedView } from '@/sync'
+import { type Project, type SavedView } from '@/sync'
 
 import type { ListViewConfig } from '../listView/config'
+import { prefill } from '@/features/context/pick'
+import { ALL_TEAMS } from '@/features/context/rules'
+
 import { ListHeaderActions } from './ListHeaderActions'
 import { NewTicketDialog } from './NewTicketDialog'
 import { SavedViewBar } from './SavedViewBar'
@@ -27,7 +30,10 @@ import { ViewSwitch } from './ViewSwitch'
 // New ticket opens the dialog for the project on screen and owns the `C` key.
 type ViewHeaderProps = {
     current: 'list' | 'board'
-    project: Project
+    /** The one project on screen; absent when the list spans several (a team, All teams). */
+    project?: Project
+    /** The one team on screen; null under All teams (what needs a team then asks, LFW-3). */
+    teamId?: string | null
     /** The project's board, for the List | Board switch; without one there is nothing to switch to. */
     boardId?: string
     /** The setup the screen shows now (its filter rides along in the switch). */
@@ -44,7 +50,7 @@ type ViewHeaderProps = {
 export function ViewHeader(props: ViewHeaderProps) {
     const [creating, setCreating] = createSignal(false)
     const [savingView, setSavingView] = createSignal(false)
-    const statuses = () => statusesForProject(props.project.id)
+    const team = () => props.project?.team_id ?? props.teamId ?? null
     const openDialog = () => {
         props.onBeforeNew?.()
         setCreating(true)
@@ -54,12 +60,12 @@ export function ViewHeader(props: ViewHeaderProps) {
 
     return (
         <>
-            <Show when={props.boardId}>
+            <Show when={props.project && props.boardId}>
                 {(boardId) => (
                     <PageSubnav>
                         <ViewSwitch
                             current={props.current}
-                            projectId={props.project.id}
+                            projectId={props.project!.id}
                             boardId={boardId()}
                             filter={props.config.filter}
                         />
@@ -72,8 +78,8 @@ export function ViewHeader(props: ViewHeaderProps) {
                 config={props.config}
                 viewId={props.viewId}
                 accountId={props.accountId}
-                teamId={props.project.team_id}
-                projectId={props.project.id}
+                teamId={team()}
+                projectId={props.project?.id ?? null}
                 boardId={props.current === 'board' ? props.boardId : undefined}
                 saving={savingView()}
                 onSavingChange={setSavingView}
@@ -81,13 +87,12 @@ export function ViewHeader(props: ViewHeaderProps) {
                 onRevert={props.onRevert}
             />
 
-            <ListHeaderActions teamId={props.project.team_id} onNew={openDialog} onSaveView={() => setSavingView(true)} />
+            <ListHeaderActions teamId={team() ?? undefined} onNew={openDialog} onSaveView={() => setSavingView(true)} />
 
             <Show when={creating()}>
                 <NewTicketDialog
-                    projectId={props.project.id}
-                    statuses={statuses()}
-                    statusId={statuses()[0]?.id ?? null}
+                    projectId={props.project?.id ?? prefill({ team: team() ?? ALL_TEAMS, project: null }).project}
+                    teamId={team()}
                     onClose={() => setCreating(false)}
                 />
             </Show>

@@ -304,7 +304,7 @@ describe('the side panel', () => {
 
         await user.click(await screen.findByRole('link', { name: /Write the outbox/ }))
         const panel = await screen.findByRole('complementary', { name: 'Ticket' })
-        expect(history.get()).toBe('/tickets?ticket=t-1')
+        expect(history.get()).toBe('/tickets?team=team-1&ticket=t-1')
         expect(await within(panel).findByRole('button', { name: /^Epic:/ })).toBeInTheDocument()
         expect(within(panel).getByRole('link', { name: 'Open as a page' })).toHaveAttribute('href', '/tickets/t-1')
         // The list is still there behind it.
@@ -312,7 +312,7 @@ describe('the side panel', () => {
 
         await user.click(within(panel).getByRole('button', { name: 'Close' }))
         await vi.waitFor(() => expect(screen.queryByRole('complementary', { name: 'Ticket' })).not.toBeInTheDocument())
-        expect(history.get()).toBe('/tickets')
+        expect(history.get()).toBe('/tickets?team=team-1')
     })
 
     it('opens from the address, so a reload or a shared link shows the same panel', async () => {

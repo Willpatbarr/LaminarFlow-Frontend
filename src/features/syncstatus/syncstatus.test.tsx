@@ -288,7 +288,7 @@ describe('logging out', () => {
         expect(within(dialog).getByRole('button', { name: 'Stay signed in' })).toHaveFocus()
         await user.click(within(dialog).getByRole('button', { name: 'Stay signed in' }))
         expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-        expect(history.get()).toBe('/tickets')
+        expect(history.get()).toBe('/tickets?team=team-1')
         expect(sync.outbox).toHaveLength(1)
     })
 

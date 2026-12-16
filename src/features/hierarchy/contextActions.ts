@@ -5,7 +5,7 @@ import type { IconName } from '@/components/ui/icons/Icon'
 │  the sidebar's "New team" and "New project in <team>" actions (LAM-199)
 ├─ in ────────────────────────────────────────────
 │      can        permission → whether the viewer holds it
-│      team       the team in view; absent: no project can be made
+│      team       the team in view; 'ask' under All teams (the dialog asks which); absent: none
 │      offline    the change feed says the browser is offline
 ├─ out ───────────────────────────────────────────
 │      contextActions    the create actions the viewer may use, in order
@@ -29,14 +29,15 @@ export const OFFLINE_REASON = 'Needs a connection: teams and projects are create
 
 export function contextActions(options: {
     can: (permission: string) => boolean
-    team?: { name: string }
+    team?: { name: string } | 'ask'
     offline: boolean
 }): ContextAction[] {
     const disabledReason = options.offline ? OFFLINE_REASON : undefined
     const actions: ContextAction[] = []
     if (options.can('team:write')) actions.push({ kind: 'team', label: 'New team', icon: 'team', disabledReason })
     if (options.can('project:write') && options.team) {
-        actions.push({ kind: 'project', label: `New project in ${options.team.name}`, icon: 'project', disabledReason })
+        const label = options.team === 'ask' ? 'New project' : `New project in ${options.team.name}`
+        actions.push({ kind: 'project', label, icon: 'project', disabledReason })
     }
     return actions
 }

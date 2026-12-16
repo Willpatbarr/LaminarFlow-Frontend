@@ -6,6 +6,7 @@ import { connectSyncToSession, sync, wipeLocalData } from '@/sync'
 import { doc, docBody, listRoutes } from '@/sync/testing/harness'
 import { openApp, startAnonymous } from '@/testing/app'
 import { bodyOf, ok } from '@/testing/fetch'
+import { pickProject } from '@/testing/pickers'
 
 // The document page through the real route tree, store and engine, with only
 // `fetch` stubbed (LAM-96).
@@ -148,14 +149,14 @@ describe('a document\'s project (LAM-138)', () => {
     it('the Project picker moves it to another project and to team-wide', async () => {
         const puts = await openDocument({ content: 'Hello' }, { project_id: 'p-1' })
         const picker = await screen.findByLabelText('Project')
-        expect(picker).toHaveValue('p-1')
+        expect(picker).toHaveTextContent('Launch')
         const user = userEvent.setup()
-        await user.selectOptions(picker, '')
+        // Teams first, then projects (LFW-3); with one team the picker opens on its projects.
+        await pickProject(user, 'Project', 'Team-wide (no project)')
 
         await waitFor(() => expect(puts).toHaveLength(1))
         expect(puts[0].body).toMatchObject({ project_id: null, title: 'Notes' })
-        expect(screen.getByLabelText('Project')).toHaveValue('')
-        expect(within(screen.getByLabelText('Project')).getByRole('option', { name: 'No project (team-wide)' })).toBeInTheDocument()
+        expect(screen.getByLabelText('Project')).toHaveTextContent('Team-wide (no project)')
     })
 
     it('a text edit does not send the project', async () => {
@@ -180,7 +181,7 @@ describe('a document\'s project (LAM-138)', () => {
             },
         })
         const user = userEvent.setup()
-        await screen.findByRole('option', { name: 'Launch' })
+        await waitFor(() => expect(screen.getByRole('button', { name: 'New document' })).toBeEnabled())
         await user.click(screen.getByRole('button', { name: 'New document' }))
         await waitFor(() => expect(created).toHaveLength(1))
         expect(created[0]).toMatchObject({ team_id: 'team-1', project_id: null })
@@ -203,8 +204,8 @@ describe('a document\'s project (LAM-138)', () => {
             },
         })
         const user = userEvent.setup()
-        await screen.findByRole('option', { name: 'Launch' })
-        await user.selectOptions(screen.getByLabelText('Project'), 'p-1')
+        await waitFor(() => expect(screen.getByRole('button', { name: 'New document' })).toBeEnabled())
+        await pickProject(user, 'Project', 'Launch')
         await user.click(screen.getByRole('button', { name: 'New document' }))
         await waitFor(() => expect(created).toHaveLength(1))
         expect(created[0]).toMatchObject({ team_id: null, project_id: 'p-1' })
@@ -224,11 +225,13 @@ describe('the project filter is in the address (LAM-170)', () => {
     it('picking a project writes it to the address, and Clear filters takes it out', async () => {
         const history = await openApp('/documents', listRoutes([], docs))
         const user = userEvent.setup()
-        await screen.findByRole('option', { name: 'Launch' })
-        await user.selectOptions(screen.getByLabelText('Project'), 'p-1')
-        expect(history.get()).toBe('/documents?project=p-1')
+        await screen.findByRole('link', { name: 'In project' })
+        // The team rides in the address too (LFW-3), filled in from the pick.
+        await waitFor(() => expect(history.get()).toBe('/documents?team=team-1'))
+        await pickProject(user, 'Project', 'Launch')
+        expect(history.get()).toBe('/documents?team=team-1&project=p-1')
         await user.click(screen.getByRole('button', { name: 'Clear filters' }))
-        expect(history.get()).toBe('/documents')
+        expect(history.get()).toBe('/documents?team=team-1')
         expect(screen.queryByRole('button', { name: 'Clear filters' })).not.toBeInTheDocument()
     })
 
@@ -236,7 +239,7 @@ describe('the project filter is in the address (LAM-170)', () => {
         await openApp('/documents?project=p-1', listRoutes([], docs))
         expect(await screen.findByRole('link', { name: 'In project' })).toBeInTheDocument()
         expect(names()).toEqual(['In project'])
-        expect(screen.getByLabelText('Project')).toHaveValue('p-1')
+        expect(screen.getByLabelText('Project')).toHaveTextContent('Launch')
     })
 
     it('"none" shows only the team-wide documents', async () => {
@@ -275,9 +278,9 @@ describe('browsing documents (LAM-97)', () => {
         await openApp('/documents', listRoutes([], docs))
         await screen.findByRole('link', { name: 'In project' })
         const user = userEvent.setup()
-        await user.selectOptions(screen.getByLabelText('Project'), 'p-1')
+        await pickProject(user, 'Project', 'Launch')
         expect(names()).toEqual(['In project'])
-        await user.selectOptions(screen.getByLabelText('Project'), '')
+        await pickProject(user, 'Project', 'All projects')
         await user.selectOptions(screen.getByLabelText('Type'), 'aspect')
         expect(names()).toEqual(['Aspect one'])
     })
