@@ -82,12 +82,27 @@ export async function listLoaded(page: Page) {
     await expect(page.getByRole('button', { name: 'New ticket' })).toBeEnabled()
 }
 
+/** Drives a project picker (LFW-3) the way a person does: opens the field named
+ *  `label`, then presses each entry of `path` in turn, a team ("Core", whose button reads
+ *  "Core, 2 projects") and then a project. With one team the picker opens on its projects,
+ *  so the path is the project alone. */
+export async function pickProject(scope: Page | Locator, label: string, ...path: string[]) {
+    const page = 'page' in scope ? scope.page() : scope
+    await scope.getByLabel(label, { exact: true }).click()
+    const panel = page.getByRole('dialog', { name: label, exact: true })
+    for (const step of path) {
+        const escaped = step.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+        await panel.getByRole('button', { name: new RegExp(`^${escaped}(,|$)`) }).click()
+    }
+    await expect(panel).toHaveCount(0)
+}
+
 /** The ticket list, showing this spec's own project. */
 export async function openProject(page: Page, world: World) {
     await page.goto('/tickets')
     await listLoaded(page)
-    await page.getByLabel('Project', { exact: true }).selectOption({ label: world.projectName })
-    await expect(page.getByLabel('Project', { exact: true })).toHaveValue(world.projectId)
+    await pickProject(page, 'Project', world.projectName)
+    await expect(page.getByLabel('Project', { exact: true })).toContainText(world.projectName)
 }
 
 /** A page open on `/tickets/:id` with the ticket loaded. */

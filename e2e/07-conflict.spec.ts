@@ -1,4 +1,4 @@
-import { aConflict, expect, serverTicket, serverTickets, test } from './support/app'
+import { aConflict, expect, pickProject, serverTicket, serverTickets, test } from './support/app'
 
 // Alice's copy is stale (her live feed was cut), Bob saves first, Alice edits
 // and sends: the server answers 409 and the page asks which version stands.
@@ -35,7 +35,7 @@ test('a stale edit shows who changed the ticket, and "Keep mine as a new ticket"
     expect(onServer).toHaveLength(2)
 
     await page.getByRole('link', { name: '← Tickets' }).click()
-    await page.getByLabel('Project', { exact: true }).selectOption({ label: world.projectName })
+    await pickProject(page, 'Project', world.projectName)
     await expect(page.getByRole('link', { name: new RegExp(mine) })).toBeVisible()
     await expect(page.getByRole('link', { name: new RegExp(theirs) })).toBeVisible()
 })
