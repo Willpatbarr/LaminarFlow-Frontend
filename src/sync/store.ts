@@ -1,4 +1,4 @@
-import { createMemo, createRoot, createStore, flush, reconcile } from 'solid-js'
+import { createMemo, createRoot, createStore, flush, reconcile, untrack } from 'solid-js'
 
 import { api as appApi } from '@/api/client'
 import { classify } from '@/api/errors'
@@ -29,6 +29,7 @@ import {
 import { publishActivityFrame } from './activityEvents'
 import { publishLinkFrame } from './linkEvents'
 import { forgetDashboards, publishDashboardFrame, publishDashboardSignal } from './dashboardEvents'
+import { forgetPicks, readStoredPick, writeStoredPick, type StoredPick } from './pickStorage'
 import type {
     Board,
     BoardEntry,
@@ -84,7 +85,7 @@ import { identifierOf } from './types'
 ╠═ declares ════════════════════════════════════════════════════════════════════════════
 ║      sync                 reactive { teams, projects, statuses, tickets, outbox, … }
 ║      isLoading, loadFailed, needsSetup      which of the three "no list yet" cases this is
-║      currentProject, selectProject          the project picker's state, remembered
+║      rememberedPick, rememberPick           the team-and-project pick, kept per account (LFW-3)
 ║      ticketById, resolveTicketId, statusesForProject, ticketSyncState, parkedEntries
 ║      createTicket, updateTicket, archiveTicket, unarchiveTicket   the only way a screen changes a ticket
 ║      createStatus, updateStatus, deleteStatus, statusesForTeam, statusHead   the same, for statuses (LAM-95)
@@ -147,8 +148,9 @@ export type SyncState = {
     folders: DocFolder[]
     /** Oldest first. Empty means everything has reached the server. */
     outbox: OutboxEntry[]
-    /** The project the user last picked, if it still exists. */
-    projectId: string | null
+    /** The team (or All teams) and project last picked (LFW-3), as stored: not yet checked
+     *  against what this account can see. features/context settles it. */
+    pick: StoredPick
     /** Temporary id -> the id the server gave that row (any kind). Kept in the
      *  local database, so a tmp URL bookmarked before the swap still resolves. */
     aliases: Record<string, string>
@@ -177,7 +179,7 @@ function empty(): SyncState {
         documents: [],
         folders: [],
         outbox: [],
-        projectId: null,
+        pick: { team: null, project: null },
         aliases: {},
     }
 }
@@ -359,6 +361,7 @@ export function startSync(accountId: string, options: StartOptions = {}): Promis
         if ((await db.getMeta<string>(META_ACCOUNT)) !== accountId) {
             await db.clear()
             forgetDashboards(accountId)
+            forgetPicks(accountId)
             await db.setMeta(META_ACCOUNT, accountId)
         }
         const api = options.api ?? appApi
@@ -424,11 +427,14 @@ export function startSync(accountId: string, options: StartOptions = {}): Promis
         })
         current = started
 
-        const projectId = (await db.getMeta<string>(META_PROJECT)) ?? null
+        // The pick kept in this browser; before LFW-3 only a project was kept, in the
+        // database, and that is where a first start after the upgrade begins.
+        const legacyProject = (await db.getMeta<string>(META_PROJECT)) ?? null
+        const pick = readStoredPick(accountId) ?? { team: null, project: legacyProject }
         const aliases = (await db.getMeta<Record<string, string>>(META_ALIASES)) ?? {}
         setState((draft) => {
             draft.active = true
-            draft.projectId = projectId
+            draft.pick = pick
             draft.aliases = aliases
         })
         // What is already on disk is shown before the server is asked.
@@ -452,6 +458,7 @@ export function wipeLocalData(dbName: string = DB_NAME): Promise<void> {
     return inOrder(async () => {
         await halt()
         forgetDashboards()
+        forgetPicks()
         const db = await openSyncDb(dbName)
         try {
             await db.clear()
@@ -482,19 +489,20 @@ export function needsSetup(): boolean {
     return state.loaded && state.hydrated && state.projects.length === 0
 }
 
-/** The picked project, or the first by name when nothing (valid) is picked. */
-export function currentProject(): Project | null {
-    const picked = state.projects.find((project) => project.id === state.projectId)
-    if (picked) return picked
-    return state.projects.toSorted((a, b) => a.name.localeCompare(b.name))[0] ?? null
+/** The team-and-project pick as stored (LFW-3). Read it through features/context, which
+ *  checks it against what this account can see. */
+export function rememberedPick(): StoredPick {
+    return state.pick
 }
 
-export async function selectProject(projectId: string): Promise<void> {
+/** Keeps a new pick: in the store at once, and in this browser for the account. */
+export function rememberPick(pick: StoredPick): void {
+    const was = untrack(() => ({ team: state.pick.team, project: state.pick.project }))
+    if (was.team === pick.team && was.project === pick.project) return
     setState((draft) => {
-        draft.projectId = projectId
+        draft.pick = { team: pick.team, project: pick.project }
     })
-    flush()
-    await current?.db.setMeta(META_PROJECT, projectId)
+    if (current) writeStoredPick(current.accountId, pick)
 }
 
 /** The id to use now for a ticket or document that may have been created under
@@ -1132,7 +1140,7 @@ export async function createProject(teamId: string, name: string): Promise<Proje
     })
     if (!data) directFailure(response, error)
     await rehydrate()
-    await selectProject(data.id)
+    rememberPick({ team: data.team_id, project: data.id })
     return { id: data.id, team_id: data.team_id, name: data.name, key: data.key ?? null }
 }
 
