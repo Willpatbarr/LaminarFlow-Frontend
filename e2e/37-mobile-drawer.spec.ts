@@ -43,7 +43,7 @@ test('the page is on the first screen; the drawer opens, navigates and closes; E
 
     // Navigating closes it, lands on the page and puts the page name in the bar.
     await drawer.getByRole('link', { name: 'Documents' }).click()
-    await expect(page).toHaveURL(/\/documents$/)
+    await expect(page).toHaveURL(/\/documents(\?[^/]*)?$/)
     await expect(menu).toHaveAttribute('aria-expanded', 'false')
     await expect(page.getByRole('link', { name: 'Documents' })).toBeHidden()
     await expect(topbar).toContainText('Documents')

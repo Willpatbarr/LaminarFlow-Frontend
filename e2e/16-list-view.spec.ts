@@ -88,7 +88,8 @@ test('filter, group and sort a list, reload, and get the same view back', async 
 
     // Nothing personal in the link, and it reproduces the view.
     const url = new URL(page.url())
-    expect([...url.searchParams.keys()].sort()).toEqual(['collapsed', 'columns', 'filter', 'group', 'sort'])
+    // The team and project are in it too (LFW-3), so it opens on the same tickets anywhere.
+    expect([...url.searchParams.keys()].sort()).toEqual(['collapsed', 'columns', 'filter', 'group', 'project', 'sort', 'team'])
     expect(url.search).not.toContain('@')
 
     await page.reload()

@@ -36,7 +36,9 @@ test('New document from a filtered list lands in that project; the picker makes 
     await expect(page.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible()
     await expect.poll(async () => (await account.api.GET('/api/v1/documents/{id}', { params: { path: { id } } })).data?.project_id).toBeNull()
 
-    await page.goto('/documents')
+    // The whole team's documents: opening the project above made it the pick (LFW-3), so
+    // a bare /documents would start on that project.
+    await page.goto(`/documents?team=${world.teamId}`)
     const row = page.getByRole('list', { name: 'Documents' }).getByRole('listitem').filter({ hasText: 'Filed here' })
     await expect(row.getByText('Team-wide')).toBeVisible()
     await page.goto(`/projects/${world.projectId}/documents`)
