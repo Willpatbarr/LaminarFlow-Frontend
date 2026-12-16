@@ -138,7 +138,7 @@ test('the list opens a ticket in a side panel, and a reload keeps it open', asyn
     await page.getByRole('link', { name: /Panel ticket/ }).click()
     const panel = page.getByRole('complementary', { name: 'Ticket' })
     await expect(panel.getByLabel('Title')).toHaveValue('Panel ticket')
-    await expect(page).toHaveURL(new RegExp(`\\?ticket=${ticket.id}`))
+    await expect(page).toHaveURL(new RegExp(`[?&]ticket=${ticket.id}`))
 
     await panel.getByRole('textbox', { name: 'Description' }).fill('Edited in the panel')
     await panel.getByRole('textbox', { name: 'Description' }).blur()

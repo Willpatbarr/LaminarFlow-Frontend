@@ -121,7 +121,8 @@ describe('Create more', () => {
         expect(within(dialog).getByLabelText('Description')).toHaveValue('')
         expect(status).toHaveValue('s-doing')
         expect(title).toHaveFocus()
-        expect(history.get()).toBe('/tickets')
+        // The list's team is in its address (LFW-3), filled in from the pick.
+        expect(history.get()).toBe('/tickets?team=team-1')
         expect(within(dialog).getByRole('status')).toHaveTextContent('Created “First”')
 
         await user.type(title, 'Second{Enter}')

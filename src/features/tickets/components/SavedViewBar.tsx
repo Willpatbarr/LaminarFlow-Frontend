@@ -30,8 +30,10 @@ type SavedViewBarProps = {
     /** `view=` from the address. */
     viewId: string | null
     accountId: string
-    teamId: string
-    projectId: string
+    /** Null under All teams: the dialog asks for the team (LFW-3). */
+    teamId: string | null
+    /** Null for a view of the whole team (or of several projects). */
+    projectId: string | null
     /** The board on screen; set exactly for `layout: board`. */
     boardId?: string
     /** Controlled use: the owner puts "Save view" where it likes (the phone's ⋯
@@ -63,10 +65,10 @@ export function SavedViewBar(props: SavedViewBarProps) {
         return found !== undefined && isChanged(found, props.config)
     }
 
-    async function save(input: { name: string; is_shared: boolean }) {
+    async function save(input: { name: string; is_shared: boolean; team_id?: string }) {
         setSaving(false)
         const created = await createSavedView({
-            team_id: props.teamId,
+            team_id: input.team_id ?? props.teamId!,
             project_id: props.projectId,
             board_id: props.layout === 'board' ? (props.boardId ?? null) : null,
             layout: props.layout,
@@ -126,6 +128,7 @@ export function SavedViewBar(props: SavedViewBarProps) {
             <Show when={saving()}>
                 <SaveViewDialog
                     layout={props.layout}
+                    askTeam={props.teamId === null}
                     onSave={(input) => void save(input)}
                     onCancel={() => setSaving(false)}
                 />

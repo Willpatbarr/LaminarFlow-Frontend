@@ -111,7 +111,8 @@ test('an old link to the ticket list lands on /tickets with what it carried, aft
     await page.goto('/?group=status&sort=title')
     await expect(page).toHaveURL(/\/login\?returnTo=/)
     await signInThroughForm(page, owner)
-    await expect(page).toHaveURL(/\/tickets\?group=status&sort=title$/)
+    // What it carried, and then the remembered team (LFW-3), which the old link did not name.
+    await expect(page).toHaveURL(/\/tickets\?group=status&sort=title&team=[^&]+$/)
     await expect(page.getByRole('heading', { name: 'Tickets', level: 1 })).toBeVisible()
 })
 

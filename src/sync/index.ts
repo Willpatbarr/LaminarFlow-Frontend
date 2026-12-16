@@ -9,6 +9,7 @@ export { onDashboardSignal, type DashboardSignal } from './dashboardEvents'
 export { connectSyncToSession } from './session'
 export { identifierOf, isTempId } from './types'
 export type { ConnectionState } from './socket'
+export type { StoredPick } from './pickStorage'
 export type {
     Board,
     Comment,

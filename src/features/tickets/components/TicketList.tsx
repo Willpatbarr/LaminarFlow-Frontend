@@ -3,23 +3,25 @@ import { createEffect, createMemo, createSignal, For, Match, onCleanup, Show, Sw
 
 import { Button } from '@/components/ui/Button'
 import { PageLayout } from '@/components/ui/PageLayout'
-import { Select } from '@/components/ui/Select'
 import { SkeletonBox, SkeletonLine, type SkeletonLength } from '@/components/ui/Skeleton'
 import { StatusPill } from '@/components/ui/StatusPill'
 import { Table, TableHeader } from '@/components/ui/Table'
+import { scopeOf, scopeProjectsOf } from '@/features/context/pick'
+import { ProjectPicker, type ProjectChoice } from '@/features/context/ProjectPicker'
+import { addressWithPick, ALL_TEAMS, scopeTeams, type Pick } from '@/features/context/rules'
 import {
     boardsForProject,
-    currentProject,
     isLoading,
     loadFailed,
     needsSetup,
     rehydrate,
-    selectProject,
     labelsForProject,
     statusesForProject,
+    statusesForTeam,
     sync,
     ticketSyncState,
     type Project,
+    type Status,
 } from '@/sync'
 
 import {
@@ -123,11 +125,27 @@ function TicketListBody(props: TicketListProps) {
                 <Match when={needsSetup()}>
                     <FirstRunSetup viewer={props.viewer} />
                 </Match>
-                <Match when={currentProject()}>
-                    {(project) => <ProjectTickets project={project()} viewer={props.viewer} heading={props.heading} />}
+                <Match when={sync.projects.length > 0 && sync.teams.length > 0}>
+                    <ScopedTickets viewer={props.viewer} heading={props.heading} />
                 </Match>
             </Switch>
         </section>
+    )
+}
+
+// What the list shows (LFW-3): the address's team or project, else the remembered pick.
+// A project, a team's projects, or every team's. Its own component so that the loading
+// placeholder above needs no router.
+function ScopedTickets(props: { viewer: Viewer; heading?: 'h1' | 'h2' }) {
+    const location = useLocation()
+    const scope = createMemo(() => scopeOf(location.pathname, location.search))
+    const scopeKey = () => JSON.stringify(scope())
+    return (
+        // Keyed by scope: another team or project is a new list (its own frozen order, its
+        // own server answer), as a new project always was.
+        <Show when={scopeKey()} keyed>
+            {(_key) => <ProjectTickets scope={scope()} viewer={props.viewer} heading={props.heading} />}
+        </Show>
     )
 }
 
@@ -162,7 +180,8 @@ function LoadingTickets(props: { heading?: 'h1' | 'h2' }) {
 }
 
 type ProjectTicketsProps = {
-    project: Project
+    /** The team (or All teams) and project the list shows. */
+    scope: Pick
     viewer: Viewer
     heading?: 'h1' | 'h2'
 }
@@ -170,6 +189,20 @@ type ProjectTicketsProps = {
 function ProjectTickets(props: ProjectTicketsProps) {
     const navigate = useNavigate()
     const location = useLocation()
+    // The projects in view: one, a team's, or all. `project` is set when it is exactly one
+    // (the board, the folder of Edit statuses and Save view's project follow from it).
+    const projects = createMemo(() => scopeProjectsOf(props.scope))
+    const projectIds = createMemo(() => new Set(projects().map((project) => project.id)))
+    const project = (): Project | undefined =>
+        props.scope.project ? projects().find((candidate) => candidate.id === props.scope.project) : undefined
+    // The one team in view, or null for several (All teams).
+    const teamId = () => (props.scope.team && props.scope.team !== ALL_TEAMS ? props.scope.team : null)
+    const teamsShown = createMemo(() => new Set(projects().map((candidate) => candidate.team_id)).size)
+    // What the empty list is empty of: the project, the team's only project, else the team.
+    const scopeName = () =>
+        (project() ?? (projects().length === 1 ? projects()[0] : undefined))?.name ??
+        sync.teams.find((team) => team.id === teamId())?.name ??
+        'any team'
     // The side panel: `/tickets?ticket=<id>`. Plain data in the address, so a reload or
     // a shared link opens the same panel; the row's own href still goes to the
     // full page (open in a new tab, or with a modifier key).
@@ -182,9 +215,28 @@ function ProjectTickets(props: ProjectTicketsProps) {
     // columns, collapsed - see listView/config.ts), so opening or closing the
     // panel must keep it, and changing the view must keep the panel.
     const view = createMemo(() => fromSearch(new URLSearchParams(location.search)))
+    // The list's team and project ride in the address too (LFW-3); a view change keeps them.
+    const context = () => {
+        const params = new URLSearchParams(location.search)
+        return { team: params.get('team'), project: params.get('project') }
+    }
     const go = (params: URLSearchParams, replace: boolean) => {
+        const { team, project: projectParam } = context()
+        if (team && !params.has('team')) params.set('team', team)
+        if (projectParam && !params.has('project')) params.set('project', projectParam)
         const query = params.toString()
         navigate(query ? `/tickets?${query}` : '/tickets', { replace })
+    }
+    // The picker on the toolbar: another project, a whole team, or All teams. On a project's
+    // own page, another project is that project's page; anything wider is the ticket list.
+    function choose(choice: ProjectChoice) {
+        if (props.heading === 'h2' && choice.project) {
+            navigate(`/projects/${encodeURIComponent(choice.project)}`)
+            return
+        }
+        const params = new URLSearchParams(location.pathname === '/tickets' ? location.search : '')
+        params.delete('ticket')
+        navigate(`/tickets${addressWithPick(params.toString(), { team: choice.team, project: choice.project })}`, { replace: location.pathname === '/tickets' })
     }
     function showTicket(id: string | null) {
         const params = new URLSearchParams(location.search)
@@ -233,7 +285,16 @@ function ProjectTickets(props: ProjectTicketsProps) {
         showTicket(id)
     }
 
-    const statuses = createMemo(() => statusesForProject(props.project.id))
+    // Every status the list can meet: one team's, or each shown team's (two teams' "In
+    // progress" are two statuses).
+    const statuses = createMemo<Status[]>(() => {
+        const only = project()
+        if (only) return statusesForProject(only.id)
+        return scopeTeams(props.scope, sync.teams)
+            .filter((team) => projects().some((candidate) => candidate.team_id === team.id))
+            .flatMap((team) => statusesForTeam(team.id))
+    })
+    const statusesOf = (projectId: string) => (project() ? statuses() : statusesForProject(projectId))
 
     // Keys for this screen, declared in the shortcut registry (LAM-124): `J`
     // and `K` walk the rows (`C` is the shared ViewHeader's). The listener has already ruled out
@@ -255,13 +316,13 @@ function ProjectTickets(props: ProjectTicketsProps) {
 
     const lookups = createMemo<Lookups>(() => ({
         statuses: statuses(),
-        epics: sync.epics.filter((row) => row.project_id === props.project.id),
-        milestones: sync.milestones.filter((row) => row.project_id === props.project.id),
-        sprints: sync.sprints.filter((row) => row.project_id === props.project.id),
-        labels: labelsForProject(props.project.id),
+        epics: sync.epics.filter((row) => projectIds().has(row.project_id)),
+        milestones: sync.milestones.filter((row) => projectIds().has(row.project_id)),
+        sprints: sync.sprints.filter((row) => projectIds().has(row.project_id)),
+        labels: [...new Map(projects().flatMap((candidate) => labelsForProject(candidate.id)).map((label) => [label.id, label])).values()],
     }))
 
-    const projectTickets = createMemo(() => sync.tickets.filter((ticket) => ticket.project_id === props.project.id))
+    const projectTickets = createMemo(() => sync.tickets.filter((ticket) => projectIds().has(ticket.project_id)))
     const filter = () => view().config.filter
 
     // The filter is run twice. Locally first, over the rows this device holds,
@@ -276,7 +337,7 @@ function ProjectTickets(props: ProjectTicketsProps) {
         ask: string
         ids: Set<string>
     } | null>(null)
-    const asked = () => (filter() ? JSON.stringify([props.project.id, filter()]) : null)
+    const asked = () => (filter() && projects().length > 0 ? JSON.stringify([projects().map((one) => one.id), filter()]) : null)
     createEffect(
         () => {
             const ask = asked()
@@ -288,9 +349,9 @@ function ProjectTickets(props: ProjectTicketsProps) {
         (key) => {
             if (!key) return
             const [ask] = JSON.parse(key) as [string]
-            const [projectId, group] = JSON.parse(ask) as [string, FilterGroup]
+            const [ids, group] = JSON.parse(ask) as [string[], FilterGroup]
             let current = true
-            void serverMatches(projectId, group).then((ids) => {
+            void serverMatches(ids, group).then((ids) => {
                 if (current && ids) setAnswer({ ask, ids })
             })
             return () => {
@@ -356,7 +417,7 @@ function ProjectTickets(props: ProjectTicketsProps) {
         window.removeEventListener('blur', onWindowBlur)
     })
     createEffect(
-        () => JSON.stringify([props.project.id, view().config]),
+        () => JSON.stringify([props.scope, view().config]),
         () => thaw(),
     )
 
@@ -381,6 +442,7 @@ function ProjectTickets(props: ProjectTicketsProps) {
             view().config.group,
             lookups(),
             props.viewer.accountId,
+            { all: sync.teams, shown: teamsShown() },
         )
     })
     const columns = createMemo(() => visibleColumns(view().config))
@@ -398,21 +460,20 @@ function ProjectTickets(props: ProjectTicketsProps) {
                 <ListTitle heading={props.heading} />
                 <Show when={sync.projects.length > 1}>
                     <div class="tickets__picker">
-                        <Select
+                        <ProjectPicker
                             label="Project"
-                            value={props.project.id}
-                            options={sync.projects
-                                .toSorted((a, b) => a.name.localeCompare(b.name))
-                                .map((project) => ({ value: project.id, label: project.name }))}
-                            onChange={(id) => void selectProject(id)}
+                            value={{ team: props.scope.team, project: props.scope.project }}
+                            onChange={choose}
+                            allow={{ allTeams: true, wholeTeam: true }}
                         />
                     </div>
                 </Show>
             </div>
             <ViewHeader
                 current="list"
-                project={props.project}
-                boardId={boardsForProject(props.project.id)[0]?.id}
+                project={project()}
+                teamId={teamId()}
+                boardId={project() ? boardsForProject(project()!.id)[0]?.id : undefined}
                 config={view().config}
                 viewId={viewId()}
                 accountId={props.viewer.accountId}
@@ -425,7 +486,7 @@ function ProjectTickets(props: ProjectTicketsProps) {
                 when={projectTickets().length > 0}
                 fallback={
                     <div class="tickets__empty">
-                        <p class="t-section">No tickets in {props.project.name} yet</p>
+                        <p class="t-section">No tickets in {scopeName()} yet</p>
                         <p class="t-body">Create the first one with “New ticket”.</p>
                     </div>
                 }
@@ -433,7 +494,7 @@ function ProjectTickets(props: ProjectTicketsProps) {
                 <ListControls
                     config={view().config}
                     onChange={setConfig}
-                    project={props.project}
+                    projects={projects()}
                     viewer={props.viewer}
                 />
                 <Show
@@ -497,11 +558,20 @@ function ProjectTickets(props: ProjectTicketsProps) {
                                                         fallback={<StatusPill label={group().title} hue="slate" />}
                                                     >
                                                         {(status) => (
-                                                            <StatusPill
-                                                                label={status().name}
-                                                                hue={hueFor(status().color)}
-                                                                active={isStarted(status())}
-                                                            />
+                                                            <>
+                                                                <StatusPill
+                                                                    label={status().name}
+                                                                    hue={hueFor(status().color)}
+                                                                    active={isStarted(status())}
+                                                                />
+                                                                {/* Several teams: whose status this is, as two teams'
+                                                                    "To Do" are two statuses (LFW-3). */}
+                                                                <Show when={teamsShown() > 1}>
+                                                                    <span class="tickets__group-team t-meta">
+                                                                        {sync.teams.find((team) => team.id === status().team_id)?.name ?? 'Another team'}
+                                                                    </span>
+                                                                </Show>
+                                                            </>
                                                         )}
                                                     </Show>
                                                 </Show>
@@ -523,7 +593,7 @@ function ProjectTickets(props: ProjectTicketsProps) {
                                                                 ticket={row().ticket}
                                                                 gone={row().gone}
                                                                 status={statusOf(row().ticket.status_id)}
-                                                                statuses={statuses()}
+                                                                statuses={statusesOf(row().ticket.project_id)}
                                                                 viewer={props.viewer}
                                                                 columns={columns().filter((field) => field !== 'title')}
                                                             />

@@ -8,6 +8,7 @@ import {
     fields,
     joinTeamOf,
     newAccount,
+    newWorld,
     openProject,
     openTicket,
     projectOf,
@@ -275,6 +276,45 @@ for (const scheme of SCHEMES) {
             await page.getByRole('button', { name: `Add or change pieces in ${world.projectName}` }).click()
             await expect(page.getByRole('dialog', { name: `Add to ${world.projectName}` })).toBeVisible()
             await scan(page, `dashboard-phone-editing-${scheme}`, testInfo)
+        })
+
+        // LFW-3: All teams in the sidebar (projects and views under each team), the project
+        // picker at both levels and as a phone's sheet, Documents for one team, and New
+        // ticket asking for its project.
+        test('All teams, the project picker and New ticket asking for a project', async ({ page, context, baseURL }, testInfo) => {
+            const { account, world } = await seeded(context, baseURL!)
+            const other = await newWorld(account)
+            await serverCreate(account, other.projectId, fields('Other team ticket'))
+
+            await page.goto('/tickets?team=all')
+            await expect(page.getByRole('link', { name: /Other team ticket/ })).toBeVisible()
+            await connectionIs(page, 'Connected')
+            await scan(page, `all-teams-tickets-${scheme}`, testInfo)
+
+            await page.getByLabel('Project', { exact: true }).click()
+            const panel = page.getByRole('dialog', { name: 'Project', exact: true })
+            await expect(panel.getByRole('button', { name: 'All teams' })).toBeVisible()
+            await scan(page, `project-picker-teams-${scheme}`, testInfo)
+            await panel.getByRole('button', { name: /, 2 projects$/ }).click()
+            await expect(panel.getByRole('button', { name: world.projectName })).toBeVisible()
+            await scan(page, `project-picker-projects-${scheme}`, testInfo)
+            await page.keyboard.press('Escape')
+
+            await page.getByRole('button', { name: 'New ticket' }).click()
+            const dialog = page.getByRole('dialog', { name: 'New ticket' })
+            await expect(dialog.getByLabel('Project', { exact: true })).toHaveText('Choose a project')
+            await scan(page, `new-ticket-asks-${scheme}`, testInfo)
+            await page.keyboard.press('Escape')
+
+            await page.goto(`/documents?team=${world.teamId}`)
+            await expect(page.getByRole('group', { name: 'Document filters' })).toBeVisible()
+            await scan(page, `documents-one-team-${scheme}`, testInfo)
+
+            await page.setViewportSize({ width: 375, height: 812 })
+            await page.goto('/epics?team=all')
+            await page.getByLabel('Project', { exact: true }).click()
+            await expect(page.getByRole('dialog', { name: 'Project', exact: true })).toHaveAttribute('aria-modal', 'true')
+            await scan(page, `project-picker-phone-${scheme}`, testInfo)
         })
 
         test('the conflict panel', async ({ page, context, baseURL }, testInfo) => {

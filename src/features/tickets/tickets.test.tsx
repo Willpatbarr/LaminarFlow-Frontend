@@ -18,6 +18,7 @@ import {
 import { FakeWebSocket } from '@/sync/testing/fakeSocket'
 import { bodyOf, ok, problem, stubFetch } from '@/testing/fetch'
 import { ALL_PERMISSIONS } from '@/testing/permissions'
+import { pickProject } from '@/testing/pickers'
 import { expectProperty, openProperty, pickProperty } from '@/testing/properties'
 
 // The ticket screens, driven through the real route tree, the real store and
@@ -177,7 +178,7 @@ describe('the ticket list', () => {
         expect(screen.getByRole('button', { name: 'New ticket' })).toBeInTheDocument()
     })
 
-    it('offers a project picker only when there is more than one, and remembers the choice', async () => {
+    it('shows the team’s tickets, offers a project picker when there is more than one project, and remembers the choice (LFW-3)', async () => {
         const second = { ...PROJECT, id: 'p-2', name: 'Maintenance' }
         const routes = {
             ...listRoutes([
@@ -186,15 +187,18 @@ describe('the ticket list', () => {
             ]),
             'POST /api/v1/projects/list': () => page([PROJECT, second]),
         }
-        await open('/tickets', routes)
+        const history = await open('/tickets', routes)
+        // A team is picked and no project: the team's tickets, from both its projects.
         await screen.findByRole('link', { name: /In launch/ })
-        expect(screen.queryByRole('link', { name: /In maintenance/ })).not.toBeInTheDocument()
+        expect(screen.getByRole('link', { name: /In maintenance/ })).toBeInTheDocument()
+        await vi.waitFor(() => expect(history.get()).toBe('/tickets?team=team-1'))
 
-        await userEvent.selectOptions(screen.getByLabelText('Project'), 'Maintenance')
+        await pickProject(userEvent.setup(), 'Project', 'Maintenance')
 
         expect(await screen.findByRole('link', { name: /In maintenance/ })).toBeInTheDocument()
-        expect(screen.queryByRole('link', { name: /In launch/ })).not.toBeInTheDocument()
-        await vi.waitFor(() => expect(sync.projectId).toBe('p-2'))
+        await vi.waitFor(() => expect(screen.queryByRole('link', { name: /In launch/ })).not.toBeInTheDocument())
+        expect(history.get()).toBe('/tickets?team=team-1&project=p-2')
+        await vi.waitFor(() => expect(sync.pick).toEqual({ team: 'team-1', project: 'p-2' }))
     })
 
     it('creates a ticket from the dialog, opens it, and keeps the page through the id swap', async () => {
@@ -724,7 +728,7 @@ describe('the ticket page', () => {
         await user.click(screen.getByRole('button', { name: 'Archive' }))
 
         expect(await screen.findByText('No tickets in Launch yet')).toBeInTheDocument()
-        expect(history.get()).toBe('/tickets')
+        await vi.waitFor(() => expect(history.get()).toBe('/tickets?team=team-1'))
         await vi.waitFor(() => expect(deletes).toEqual(['"3"']))
     })
 

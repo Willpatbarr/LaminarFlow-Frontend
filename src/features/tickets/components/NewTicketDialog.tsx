@@ -6,18 +6,18 @@ import { Modal } from '@/components/ui/Modal'
 import { Select } from '@/components/ui/Select'
 import { TextArea } from '@/components/ui/TextArea'
 import { keysOf } from '@/features/shortcuts'
-import { createTicket, type Status } from '@/sync'
+import { ProjectPicker } from '@/features/context/ProjectPicker'
+import { createTicket, statusesForProject, sync } from '@/sync'
 
 import { descriptionCount, overMessage, titleCount } from '../limits'
 import { announceCreated } from './CreatedTicketToast'
 import { Checkbox } from '@/components/ui/Checkbox'
 
 type NewTicketDialogProps = {
-    projectId: string
-    /** The project's statuses, in board order, for the picker. */
-    statuses: Status[]
-    /** The status a new ticket starts in: the project's first, or none. */
-    statusId: string | null
+    /** The project it starts on (LFW-3): the screen's, else the pick's. Null asks for one. */
+    projectId: string | null
+    /** The team the project list opens on when no project is given. */
+    teamId?: string | null
     onClose: () => void
 }
 
@@ -55,7 +55,22 @@ export function NewTicketDialog(props: NewTicketDialogProps) {
     const navigate = useNavigate()
     const [title, setTitle] = createSignal('')
     const [description, setDescription] = createSignal('')
-    const [statusId, setStatusId] = createSignal(untrack(() => props.statusId) ?? '')
+    // The project is the dialog's own once it opens: it starts on the given one, and can
+    // be changed here (teams first, then projects). The status follows it: a status is a
+    // team's, so a new project starts on its first.
+    const [projectId, setProjectId] = createSignal<string | null>(untrack(() => props.projectId))
+    const teamOf = (id: string | null) => sync.projects.find((project) => project.id === id)?.team_id ?? null
+    const [teamId, setTeamId] = createSignal<string | null>(untrack(() => teamOf(props.projectId) ?? props.teamId ?? null))
+    const statuses = () => (projectId() ? statusesForProject(projectId()!) : [])
+    const [statusId, setStatusId] = createSignal(untrack(() => statuses()[0]?.id ?? ''))
+    const [projectMissing, setProjectMissing] = createSignal(false)
+    function chooseProject(id: string | null, team: string | null) {
+        setTeamId(team)
+        setProjectMissing(false)
+        if (id === projectId()) return
+        setProjectId(id)
+        setStatusId(id ? (statusesForProject(id)[0]?.id ?? '') : '')
+    }
     const [saving, setSaving] = createSignal(false)
     const [more, setMore] = createSignal(readCreateMore())
     // The last ticket made while the dialog stayed open. Said inside the
@@ -77,16 +92,17 @@ export function NewTicketDialog(props: NewTicketDialogProps) {
     const tooLong = () => overMessage('Title', count())
     const descriptionTooLong = () => overMessage('Description', descriptionCount(description()))
     const cannotCreate = () =>
-        saving() || title().trim() === '' || tooLong() !== undefined || descriptionTooLong() !== undefined
+        saving() || title().trim() === '' || tooLong() !== undefined || descriptionTooLong() !== undefined || !projectId()
 
     async function create() {
+        if (!projectId()) setProjectMissing(true)
         if (busy || cannotCreate()) return
         busy = true
         setSaving(true)
         try {
             const made = title().trim()
             const ticket = await createTicket({
-                project_id: props.projectId,
+                project_id: projectId()!,
                 title: made,
                 description: description(),
                 status_id: statusId() || null,
@@ -137,6 +153,16 @@ export function NewTicketDialog(props: NewTicketDialogProps) {
             onCancel={props.onClose}
         >
             <>
+                {/* Asked first when nothing is prefilled (All teams), so the form reads in
+                    the order it is filled in; a prefilled one is still here to change. */}
+                <Show when={sync.projects.length > 1 || !projectId()}>
+                    <ProjectPicker
+                        label="Project"
+                        value={{ team: teamId(), project: projectId() }}
+                        onChange={(choice) => chooseProject(choice.project, choice.team)}
+                        error={projectMissing() ? 'Choose a project for the ticket.' : undefined}
+                    />
+                </Show>
                 <Input
                     label="Title"
                     value={title()}
@@ -160,7 +186,7 @@ export function NewTicketDialog(props: NewTicketDialogProps) {
                     label="Status"
                     value={statusId()}
                     options={[
-                        ...props.statuses.map((status) => ({
+                        ...statuses().map((status) => ({
                             value: status.id,
                             label: status.name,
                         })),

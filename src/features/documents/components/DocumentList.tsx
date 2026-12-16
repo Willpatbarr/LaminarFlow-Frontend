@@ -10,12 +10,15 @@ import { PageActions } from '@/components/ui/PageLayout'
 import { Popover } from '@/components/ui/Popover'
 import { RowMenuItem } from '@/components/ui/RowMenu'
 import { Select } from '@/components/ui/Select'
+import { scopeOf } from '@/features/context/pick'
+import { ProjectPicker, type ProjectChoice } from '@/features/context/ProjectPicker'
+import { addressWithPick, ALL_TEAMS, documentInScope, documentTeam, TEAM_PARAM } from '@/features/context/rules'
 import { RelativeTime } from '@/features/tickets/components/RelativeTime'
 import { foldersForProject, isLoading, sync, type Doc } from '@/sync'
 
 import { pathLabel } from '../folderTree'
-import { makeDocument } from '../newDocument'
-import { filteredProjectId, NO_PROJECT, projectFilterOf, withProjectFilter } from '../projectFilter'
+import { newDocument } from '../newDocument'
+import { filteredProjectId, NO_PROJECT, projectFilterOf } from '../projectFilter'
 import { DocumentMenu, FolderDialogs, FolderTree, type FolderDialog } from './FolderTree'
 import './documents.css'
 import './folders.css'
@@ -40,10 +43,33 @@ export function DocumentList(props: DocumentListProps) {
     const location = useLocation()
     // The project filter is in the address (LAM-170), so a reload keeps it and the
     // command palette files "New document" under it too. Changing it is not a
-    // place to go back to, so it replaces the entry.
+    // place to go back to, so it replaces the entry. Since LFW-3 the team is there too
+    // (`team=<id>|all`), filled in from the remembered pick when the address has neither.
     const project = () => projectFilterOf(location.search)
-    const setProject = (value: string) =>
-        navigate(`${location.pathname}${withProjectFilter(location.search, value)}`, { replace: true })
+    // What the page shows: its address, settled (a project's team, a team gone, …).
+    const scope = () => scopeOf(location.pathname, location.search)
+    const go = (search: string) => navigate(`${location.pathname}${search}`, { replace: true })
+    const setChoice = (choice: ProjectChoice) => {
+        const params = new URLSearchParams(addressWithPick(location.search, { team: choice.team, project: choice.project }))
+        if (choice.teamWide) params.set('project', NO_PROJECT)
+        else if (!choice.project) params.delete('project')
+        const query = params.toString()
+        go(query ? `?${query}` : '')
+    }
+    // "All projects" of the team in view: the team stays, the project filter goes.
+    const clearProject = () => {
+        const params = new URLSearchParams(location.search)
+        params.delete('project')
+        const team = scope().team
+        if (team) params.set(TEAM_PARAM, team)
+        const query = params.toString()
+        go(query ? `?${query}` : '')
+    }
+    const choice = (): ProjectChoice => ({
+        team: scope().team,
+        project: scope().project,
+        teamWide: project() === NO_PROJECT,
+    })
     const [type, setType] = createSignal(ALL)
     const [aspect, setAspect] = createSignal(ALL)
     const [creating, setCreating] = createSignal(false)
@@ -79,10 +105,13 @@ export function DocumentList(props: DocumentListProps) {
         return id ? foldersForProject(id) : []
     })
     const projectName = (id: string | null) => sync.projects.find((candidate) => candidate.id === id)?.name
+    const teamName = (id: string | null) => sync.teams.find((candidate) => candidate.id === id)?.name
 
     const shown = createMemo(() =>
         sync.documents
             .filter((document) => {
+                // The team (or All teams) in view (LFW-3); a project page shows its own only.
+                if (props.projectId === undefined && !documentInScope(document, scope(), sync.teams, sync.projects)) return false
                 const wanted = projectId()
                 if (wanted === NONE ? document.project_id !== null : wanted && document.project_id !== wanted) return false
                 if (type() !== ALL && document.type !== type()) return false
@@ -112,7 +141,7 @@ export function DocumentList(props: DocumentListProps) {
     // starts with every field empty: an absent key is an empty field.
     const filtering = () => (props.projectId === undefined && project() !== ALL) || type() !== ALL || aspect() !== ALL
     const clearFilters = () => {
-        if (props.projectId === undefined) setProject(ALL)
+        if (props.projectId === undefined) clearProject()
         setType(ALL)
         setAspect(ALL)
     }
@@ -123,6 +152,10 @@ export function DocumentList(props: DocumentListProps) {
         <>
             <Show when={props.projectId === undefined && !treeProject()}>
                 <MetaChip>{projectName(document.project_id) ?? 'Team-wide'}</MetaChip>
+            </Show>
+            {/* Under All teams, whose it is: two teams may have a project of the same name. */}
+            <Show when={props.projectId === undefined && scope().team === ALL_TEAMS && teamName(documentTeam(document, sync.projects))}>
+                {(name) => <MetaChip>{name()}</MetaChip>}
             </Show>
             <Show when={!treeProject() && document.folder_id && pathLabel(document.folder_id, sync.folders)}>
                 {(path) => (
@@ -144,7 +177,14 @@ export function DocumentList(props: DocumentListProps) {
         setCreating(true)
         try {
             const target = props.projectId ?? filteredProjectId(location.search)
-            await makeDocument(navigate, { aspectTypeId, projectId: target, folderId })
+            // No project: team-wide in the team in view; with All teams, newDocument asks.
+            const team = scope().team
+            await newDocument(navigate, {
+                aspectTypeId,
+                projectId: target,
+                teamId: target || props.projectId !== undefined || !team || team === ALL_TEAMS ? null : team,
+                folderId,
+            })
         } finally {
             setCreating(false)
         }
@@ -154,18 +194,12 @@ export function DocumentList(props: DocumentListProps) {
         <div class="doclist" aria-busy={busy() ? 'true' : undefined}>
             <div class="doclist__toolbar" role="group" aria-label="Document filters">
                 <Show when={props.projectId === undefined}>
-                    <div class="doclist__select">
-                        <Select
+                    <div class="doclist__select doclist__select--project">
+                        <ProjectPicker
                             label="Project"
-                            value={project()}
-                            onChange={setProject}
-                            options={[
-                                { value: ALL, label: 'All projects' },
-                                ...sync.projects
-                                    .toSorted((a, b) => a.name.localeCompare(b.name))
-                                    .map((candidate) => ({ value: candidate.id, label: candidate.name })),
-                                { value: NONE, label: 'Team-wide (no project)' },
-                            ]}
+                            value={choice()}
+                            onChange={setChoice}
+                            allow={{ allTeams: true, wholeTeam: true, teamWide: true }}
                         />
                     </div>
                 </Show>
@@ -271,7 +305,7 @@ export function DocumentList(props: DocumentListProps) {
                     fallback={
                         <div class="doclist__empty">
                             <Show
-                                when={sync.documents.length === 0}
+                                when={sync.documents.length === 0 || !filtering()}
                                 fallback={
                                     <>
                                         <p class="t-section">No documents match these filters</p>

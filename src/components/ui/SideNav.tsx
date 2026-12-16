@@ -55,6 +55,19 @@ export type SideNavLink = {
     /** The keys that go here, as text beside the label ("G then T"). Hidden
      *  from screen readers, who get it as `aria-keyshortcuts` instead. */
     hint?: string
+    /** A heading the row sits under: its team, when the list spans several (All teams). */
+    group?: string
+}
+
+/** Rows in order, cut where the group changes. One unnamed group when none has one. */
+function groupLinks(links: SideNavLink[]): { group: string | undefined; links: SideNavLink[] }[] {
+    const out: { group: string | undefined; links: SideNavLink[] }[] = []
+    for (const link of links) {
+        const last = out[out.length - 1]
+        if (last && last.group === link.group) last.links.push(link)
+        else out.push({ group: link.group, links: [link] })
+    }
+    return out
 }
 
 /** The team switcher: the teams the account has and the one in view. */
@@ -68,7 +81,8 @@ type SideNavProps = {
     links: SideNavLink[]
     /** Absent until the account has a team. */
     teams?: SideNavTeams
-    /** The active team's projects, one link each. */
+    /** The active team's projects, one link each; under All teams, every team's, each
+     *  with its team as `group`. */
     projects?: SideNavLink[]
     /** The active team's saved views, one link each (LAM-118). Absent until the
      *  account has a team; an empty list says so. */
@@ -365,21 +379,12 @@ export function SideNav(props: SideNavProps) {
                             <Show when={props.projects !== undefined}>
                                 <hr class="side-nav__divider" aria-hidden="true" />
                                 <h2 class="side-nav__heading t-meta">Projects</h2>
-                                <ul class="side-nav__list">
-                                    <For
-                                        each={props.projects}
-                                        fallback={
-                                            <li class="side-nav__empty t-meta">No projects yet</li>
-                                        }
-                                    >
-                                        {(link) => (
-                                            <NavLink
-                                                link={{ ...link, icon: link.icon ?? 'project', initials: initialsOf(link.label) }}
-                                                collapsed={collapsed()}
-                                            />
-                                        )}
-                                    </For>
-                                </ul>
+                                <GroupedLinks
+                                    links={props.projects ?? []}
+                                    icon="project"
+                                    empty="No projects yet"
+                                    collapsed={collapsed()}
+                                />
                             </Show>
                             <Show when={props.create && props.create.length > 0}>
                                 <hr class="side-nav__divider" aria-hidden="true" />
@@ -410,19 +415,13 @@ export function SideNav(props: SideNavProps) {
                             <Show when={props.views !== undefined}>
                                 <hr class="side-nav__divider" aria-hidden="true" />
                                 <h2 class="side-nav__heading t-meta">Saved views</h2>
-                                <ul class="side-nav__list" aria-label="Saved views">
-                                    <For
-                                        each={props.views}
-                                        fallback={<li class="side-nav__empty t-meta">No saved views yet</li>}
-                                    >
-                                        {(link) => (
-                                            <NavLink
-                                                link={{ ...link, icon: link.icon ?? 'views', initials: initialsOf(link.label) }}
-                                                collapsed={collapsed()}
-                                            />
-                                        )}
-                                    </For>
-                                </ul>
+                                <GroupedLinks
+                                    links={props.views ?? []}
+                                    icon="views"
+                                    empty="No saved views yet"
+                                    label="Saved views"
+                                    collapsed={collapsed()}
+                                />
                             </Show>
                         </nav>
                         <div class="side-nav__foot">
@@ -571,6 +570,39 @@ function CreateButton(props: { item: CreateItem; collapsed: boolean; describedBy
             </svg>
             <span class="side-nav__label">{props.item.label}</span>
         </button>
+    )
+}
+
+// A list of rows, under a small heading per group when they have groups (a team's name
+// under All teams). Each group is its own list, named by its heading, so a screen reader
+// hears "Red, list, 2 items".
+function GroupedLinks(props: { links: SideNavLink[]; icon: IconName; empty: string; label?: string; collapsed: boolean }) {
+    const groups = () => groupLinks(props.links)
+    const row = (link: SideNavLink) => (
+        <NavLink link={{ ...link, icon: link.icon ?? props.icon, initials: initialsOf(link.label) }} collapsed={props.collapsed} />
+    )
+    return (
+        <Show
+            when={groups().some((group) => group.group !== undefined)}
+            fallback={
+                <ul class="side-nav__list" aria-label={props.label}>
+                    <For each={props.links} fallback={<li class="side-nav__empty t-meta">{props.empty}</li>}>
+                        {(link) => row(link)}
+                    </For>
+                </ul>
+            }
+        >
+            <For each={groups()}>
+                {(group) => (
+                    <>
+                        <h3 class="side-nav__heading side-nav__subheading t-meta">{group.group}</h3>
+                        <ul class="side-nav__list" aria-label={props.label ? `${props.label}: ${group.group}` : group.group}>
+                            <For each={group.links}>{(link) => row(link)}</For>
+                        </ul>
+                    </>
+                )}
+            </For>
+        </Show>
     )
 }
 

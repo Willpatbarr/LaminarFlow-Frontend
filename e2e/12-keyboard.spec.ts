@@ -58,15 +58,15 @@ test('? lists the shortcuts, G then T goes back to the list, and keys typed into
 
     await page.keyboard.press('g')
     await page.keyboard.press('d')
-    await expect(page).toHaveURL(/\/documents$/)
+    await expect(page).toHaveURL(/\/documents(\?[^/]*)?$/)
     await page.keyboard.press('g')
     await page.keyboard.press('t')
-    await expect(page).toHaveURL(/\/tickets$/)
+    await expect(page).toHaveURL(/\/tickets(\?[^/]*)?$/)
 
     await page.keyboard.press('c')
     await page.keyboard.type('gd?')
     await expect(page.getByRole('dialog', { name: 'New ticket' }).getByLabel('Title')).toHaveValue('gd?')
-    await expect(page).toHaveURL(/\/tickets$/)
+    await expect(page).toHaveURL(/\/tickets(\?[^/]*)?$/)
 })
 
 test('Create more keeps the dialog open for the next ticket, and Cmd/Ctrl+Enter creates from the description', async ({
@@ -104,5 +104,5 @@ test('Create more keeps the dialog open for the next ticket, and Cmd/Ctrl+Enter 
             ['First of two', world.statusIds[1]],
             ['Second of two', world.statusIds[1]],
         ])
-    await expect(page).toHaveURL(/\/tickets$/)
+    await expect(page).toHaveURL(/\/tickets(\?[^/]*)?$/)
 })

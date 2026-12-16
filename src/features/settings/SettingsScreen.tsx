@@ -4,7 +4,8 @@ import { Button } from '@/components/ui/Button'
 import { ListBar, ListBars } from '@/components/ui/ListBar'
 import { session } from '@/features/auth'
 import { ThemeSwitch } from '@/features/theme'
-import { currentProject, sync } from '@/sync'
+import { currentPick } from '@/features/context/pick'
+import { sync } from '@/sync'
 
 import '@/routes/team-settings.css'
 import './settings.css'
@@ -15,10 +16,10 @@ import { useLeave } from './leave'
 // gated differently from them: a section is simply there.
 export function SettingsScreen() {
     const leave = useLeave()
-    // The team the rest of the app is showing (the picked project's, else the first),
-    // listed first.
+    // The team the rest of the app is showing (the pick, LFW-3), listed first; under All
+    // teams, by name.
     const teams = createMemo(() => {
-        const active = currentProject()?.team_id ?? sync.teams[0]?.id
+        const active = currentPick().team
         return sync.teams.toSorted(
             (a, b) => Number(b.id === active) - Number(a.id === active) || a.name.localeCompare(b.name),
         )

@@ -37,7 +37,8 @@
 }
 
 .tickets__picker {
-  width: 220px;
+  width: 260px;
+  max-width: 100%;
 }
 
 /* List | Board (ViewSwitch): the segmented control, with the key for the other
@@ -894,4 +895,9 @@
   .list-controls__sheet .list-controls__clear:empty {
     display: none;
   }
+}
+
+/* The team a status group belongs to, beside its pill, when the list spans teams (LFW-3). */
+.tickets__group-team {
+  color: var(--text-2);
 }

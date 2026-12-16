@@ -104,7 +104,7 @@ describe('opening a view', () => {
     it('goes to the list with the saved setup in the address and applied', async () => {
         const history = await open('/views/sv-team', [TEAMS])
 
-        await screen.findByText(/Team todo/)
+        await screen.findAllByText(/Team todo/)
         await vi.waitFor(() => expect(history.get()).toContain('view=sv-team'))
         const params = new URLSearchParams(history.get().split('?')[1])
         expect(history.get().startsWith('/tickets?')).toBe(true)
@@ -203,7 +203,8 @@ describe('saving a view', () => {
         await vi.waitFor(() =>
             expect(body).toEqual({
                 team_id: 'team-1',
-                project_id: 'p-1',
+                // The list showed the whole team (LFW-3: a team picked, no project), so the
+                // view is the team's, not one project's: no project_id is sent.
                 layout: 'list',
                 name: 'Fresh',
                 is_shared: true,

@@ -1,4 +1,4 @@
-import { Show } from 'solid-js'
+import { createSignal, Show } from 'solid-js'
 import { useNavigate } from '@solidjs/router'
 
 import { denial } from '@/features/auth'
@@ -9,6 +9,7 @@ import { PageActions } from '@/components/ui/PageLayout'
 import { RowMenu, RowMenuItem } from '@/components/ui/RowMenu'
 import { Tooltip } from '@/components/ui/Tooltip'
 import { useNarrowScreen } from '@/components/ui/useNarrowScreen'
+import { AskTeamDialog } from '@/features/context/AskTeamDialog'
 
 /*
 ┌─ tickets ───────────────────────────────────────
@@ -69,6 +70,9 @@ function LiveActions(props: Omit<ListHeaderActionsProps, 'loading'>) {
     const narrow = useNarrowScreen()
     const navigate = useNavigate()
     const settings = () => `/teams/${props.teamId ?? ''}/settings`
+    // Statuses are a team's: under All teams there is no one team to edit, so it asks (LFW-3).
+    const [asking, setAsking] = createSignal(false)
+    const editStatuses = () => (props.teamId ? navigate(settings()) : setAsking(true))
     const newDenied = () => denial('ticket:write', 'create tickets')
     const saveDenied = () => denial('ticket:write', 'save views')
     return (
@@ -80,9 +84,18 @@ function LiveActions(props: Omit<ListHeaderActionsProps, 'loading'>) {
                         <Button variant="secondary" disabledReason={saveDenied()} onClick={() => props.onSaveView?.()}>
                             Save view
                         </Button>
-                        <a class="button button--ghost" href={settings()}>
-                            Edit statuses
-                        </a>
+                        <Show
+                            when={props.teamId}
+                            fallback={
+                                <Button variant="ghost" onClick={editStatuses}>
+                                    Edit statuses
+                                </Button>
+                            }
+                        >
+                            <a class="button button--ghost" href={settings()}>
+                                Edit statuses
+                            </a>
+                        </Show>
                         <Button onClick={() => props.onNew?.()} disabledReason={newDenied()}>
                             <Icon name="new-ticket" size={16} />
                             New ticket
@@ -95,7 +108,7 @@ function LiveActions(props: Omit<ListHeaderActionsProps, 'loading'>) {
                     <RowMenuItem onSelect={() => props.onSaveView?.()} disabledReason={saveDenied()}>
                         Save view
                     </RowMenuItem>
-                    <RowMenuItem onSelect={() => navigate(settings())}>Edit statuses</RowMenuItem>
+                    <RowMenuItem onSelect={editStatuses}>Edit statuses</RowMenuItem>
                 </RowMenu>
                 <Show
                     when={newDenied()}
@@ -126,6 +139,14 @@ function LiveActions(props: Omit<ListHeaderActionsProps, 'loading'>) {
                         </Tooltip>
                     )}
                 </Show>
+            </Show>
+            <Show when={asking()}>
+                <AskTeamDialog
+                    title="Edit statuses"
+                    confirm="Edit statuses"
+                    onPick={(team) => navigate(`/teams/${encodeURIComponent(team)}/settings`)}
+                    onClose={() => setAsking(false)}
+                />
             </Show>
         </PageActions>
     )

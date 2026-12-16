@@ -36,7 +36,7 @@ describe('typing through the id swap (LAM-169)', () => {
             },
         })
         const user = userEvent.setup()
-        await screen.findByRole('option', { name: 'Launch' })
+        await waitFor(() => expect(screen.getByRole('button', { name: 'New document' })).toBeEnabled())
         await user.click(screen.getByRole('button', { name: 'New document' }))
         const title = await screen.findByLabelText('Document title')
         await user.type(title, 'Quar')

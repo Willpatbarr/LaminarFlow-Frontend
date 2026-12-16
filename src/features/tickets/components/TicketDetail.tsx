@@ -757,6 +757,7 @@ function TicketEditor(props: TicketEditorProps) {
                             <NewHierarchyDialog
                                 kind={kind()}
                                 projectId={project()}
+                                fixed
                                 onCreated={(row) => {
                                     if (kind() === 'epic') void updateTicket(id(), { epic_id: row.id })
                                     else if (kind() === 'milestone') void updateTicket(id(), { milestone_id: row.id })

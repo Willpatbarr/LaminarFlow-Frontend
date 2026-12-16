@@ -11,6 +11,7 @@ import { Select } from '@/components/ui/Select'
 import { SkeletonBox } from '@/components/ui/Skeleton'
 import { useNarrowScreen } from '@/components/ui/useNarrowScreen'
 import { getAspectType, listAspectTypes, type AspectField, type AspectType } from '@/features/aspects/api'
+import { ProjectPicker } from '@/features/context/ProjectPicker'
 import { AspectSummary } from '@/features/aspects/components/AspectSummary'
 import { bodyForConversion, createAspectTypeFeed, orderedFields } from '@/features/aspects/fields'
 import {
@@ -169,6 +170,14 @@ function DocumentEditor(props: DocumentEditorProps) {
         (props.doc.project_id ? sync.projects.find((project) => project.id === props.doc.project_id)?.team_id : undefined) ??
         props.doc.team_id ??
         null
+    // Taken out of its project, a document keeps the project's team on the server; until the
+    // server's answer lands the local row names neither, so the picker keeps the last one known.
+    let knownTeamId: string | null = null
+    const shownTeamId = () => {
+        const team = docTeamId()
+        if (team) knownTeamId = team
+        return team ?? knownTeamId
+    }
     // The type is not a synced entity, so it is asked for: on opening, when the
     // document changes (a sync landed), when the tab is shown again, and on a timer.
     const feed = createAspectTypeFeed(
@@ -331,12 +340,16 @@ function DocumentEditor(props: DocumentEditorProps) {
                 <FieldFoot errorId={titleErrorId} countId={`${titleErrorId}-count`} error={titleError()} />
 
                 <div class="document__meta">
-                    <Select
+                    {/* Teams first, then projects (LFW-3). Team-wide is offered for the
+                        document's own team only: the server keeps a document's team when it
+                        leaves its project, so "team-wide in another team" cannot be asked for. */}
+                    <ProjectPicker
                         label="Project"
-                        value={props.doc.project_id ?? ''}
+                        value={{ team: shownTeamId(), project: props.doc.project_id, teamWide: props.doc.project_id === null }}
                         disabled={locked()}
-                        onChange={(value) => {
-                            const next = value === '' ? null : value
+                        allow={{ teamWide: (team) => team === shownTeamId() }}
+                        onChange={(choice) => {
+                            const next = choice.project
                             if (next !== props.doc.project_id) {
                                 // Its folder is one of the project it leaves, so it comes out of it.
                                 void updateDocument(
@@ -346,12 +359,6 @@ function DocumentEditor(props: DocumentEditorProps) {
                                 )
                             }
                         }}
-                        options={[
-                            { value: '', label: 'No project (team-wide)' },
-                            ...sync.projects
-                                .toSorted((a, b) => a.name.localeCompare(b.name))
-                                .map((project) => ({ value: project.id, label: project.name })),
-                        ]}
                     />
                     <Show when={props.doc.project_id}>
                         {(projectId) => (

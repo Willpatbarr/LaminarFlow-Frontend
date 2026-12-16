@@ -159,6 +159,12 @@
   font-weight: 600;
 }
 
+.side-nav__subheading {
+  margin-top: var(--s-6);
+  color: var(--text-3);
+  font-weight: 400;
+}
+
 .side-nav__note {
   margin-left: auto;
   color: var(--text-2);

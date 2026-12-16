@@ -1,4 +1,4 @@
-import { useNavigate, useParams } from '@solidjs/router'
+import { useLocation, useNavigate, useParams } from '@solidjs/router'
 import { createEffect, createSignal, For, onSettled, Show } from 'solid-js'
 
 import { Button } from '@/components/ui/Button'
@@ -10,17 +10,9 @@ import { can, session } from '@/features/auth'
 import { ensureMembers, memberName } from '@/features/members/members'
 import { RelativeTime } from '@/features/tickets/components/RelativeTime'
 import { viewUrl } from '@/features/tickets/savedViews/savedView'
-import {
-    boardById,
-    canEditSavedView,
-    currentProject,
-    deleteSavedView,
-    isLoading,
-    savedViewById,
-    selectProject,
-    sync,
-    type SavedView,
-} from '@/sync'
+import { scopeOf } from '@/features/context/pick'
+import { ALL_TEAMS } from '@/features/context/rules'
+import { canEditSavedView, deleteSavedView, isLoading, savedViewById, sync, type SavedView } from '@/sync'
 
 import { viewer } from './viewer'
 import './views.css'
@@ -28,13 +20,25 @@ import { usePageTitle } from './pageTitle'
 
 const busy = () => session.status === 'unknown' || isLoading()
 
-// /views: every saved view of the account's teams, to open or delete. The same
-// views are in the sidebar; this is where a view that is no longer wanted goes.
+// /views: the saved views of the team in view (the address's, else the pick: LFW-3), or of
+// every team under All teams, to open or delete. The same views are in the sidebar; this
+// is where a view that is no longer wanted goes. The team is chosen in the sidebar.
 export function ViewsPage() {
     usePageTitle(() => 'Views')
+    const location = useLocation()
     const [deleting, setDeleting] = createSignal<SavedView | null>(null)
-    const views = () => sync.savedViews.toSorted((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
+    const scope = () => scopeOf(location.pathname, location.search)
     const teamName = (id: string) => sync.teams.find((team) => team.id === id)?.name ?? ''
+    // Under All teams, by team and then by name, so a team's views sit together.
+    const views = () =>
+        sync.savedViews
+            .filter((view) => scope().team === ALL_TEAMS || scope().team === null || view.team_id === scope().team)
+            .toSorted(
+                (a, b) =>
+                    (scope().team === ALL_TEAMS ? teamName(a.team_id).localeCompare(teamName(b.team_id)) : 0) ||
+                    a.name.localeCompare(b.name) ||
+                    a.id.localeCompare(b.id),
+            )
     onSettled(() => void ensureMembers())
     // A team's own view has no owner: any member may edit it.
     const ownerName = (view: SavedView) =>
@@ -137,17 +141,9 @@ export function ViewsPage() {
     )
 }
 
-/** The project the list should show for this view, or null to leave it. A view
- *  of the whole team shows whichever project of that team is picked. */
-function projectFor(view: SavedView): string | null {
-    if (view.project_id) return view.project_id
-    if (view.layout === 'board' && view.board_id) return boardById(view.board_id)?.project_id ?? null
-    if (currentProject()?.team_id === view.team_id) return null
-    return sync.projects.find((project) => project.team_id === view.team_id)?.id ?? null
-}
-
 // /views/:id: opening a saved view is going to the list or board with the setup
-// it saved in the address (viewUrl). Nothing is shown of its own.
+// it saved in the address (viewUrl), its team or project included (LFW-3): the address
+// then makes that the pick. Nothing is shown of its own.
 export function ViewPage() {
     usePageTitle(() => 'Views')
     const params = useParams<{ id: string }>()
@@ -157,15 +153,10 @@ export function ViewPage() {
     createEffect(
         () => {
             const found = view()
-            return found ? JSON.stringify({ url: viewUrl(found), project: projectFor(found) }) : null
+            return found ? viewUrl(found) : null
         },
-        (target) => {
-            if (!target) return
-            const { url, project } = JSON.parse(target) as { url: string; project: string | null }
-            void (async () => {
-                if (project) await selectProject(project)
-                navigate(url, { replace: true })
-            })()
+        (url) => {
+            if (url) navigate(url, { replace: true })
         },
     )
 

@@ -186,6 +186,31 @@ describe('the local run', () => {
         expect(buildGroups([a, b], undefined, lookups, 'me')).toHaveLength(1)
         expect(buildGroups([], undefined, lookups, 'me')).toEqual([])
     })
+
+    it('keeps two teams’ statuses of the same name apart, named with the team, in team order (LFW-3)', () => {
+        const teams = [
+            { id: 't-red', name: 'Red' },
+            { id: 't-blue', name: 'Blue' },
+        ]
+        const statuses = [
+            { id: 'r-doing', team_id: 't-red', name: 'In progress', color: '', position: 2, category: 'in_progress', version: 1 },
+            { id: 'r-todo', team_id: 't-red', name: 'To do', color: '', position: 1, category: 'not_started', version: 1 },
+            { id: 'b-doing', team_id: 't-blue', name: 'In progress', color: '', position: 1, category: 'in_progress', version: 1 },
+        ]
+        const rows = [
+            ticket({ id: 'x', status_id: 'r-doing' }),
+            ticket({ id: 'y', status_id: 'b-doing' }),
+            ticket({ id: 'z', status_id: 'r-todo' }),
+        ]
+        const groups = buildGroups(rows, 'status', { ...lookups, statuses }, 'me', { all: teams, shown: 2 })
+        expect(groups.map((g) => `${g.key}:${g.title}`)).toEqual([
+            'b-doing:In progress · Blue',
+            'r-todo:To do · Red',
+            'r-doing:In progress · Red',
+        ])
+        // One team on screen: the plain names, as before.
+        expect(buildGroups(rows.slice(0, 1), 'status', { ...lookups, statuses }, 'me', { all: teams, shown: 1 })[0].title).toBe('In progress')
+    })
 })
 
 describe('the server run', () => {
@@ -202,5 +227,15 @@ describe('the server run', () => {
             conditions: [project],
             groups: [{ op: 'or', conditions: [own] }],
         })
+    })
+
+    it('narrows to several projects with `in` (a team, or All teams: LFW-3)', () => {
+        const own = { field: 'title', op: 'contains', value: 'x' }
+        expect(scoped(['p-1', 'p-2'], { op: 'and', conditions: [own] }).conditions?.[0]).toEqual({
+            field: 'project',
+            op: 'in',
+            value: ['p-1', 'p-2'],
+        })
+        expect(scoped(['p-1'], { op: 'and', conditions: [own] }).conditions?.[0]).toEqual({ field: 'project', op: 'eq', value: 'p-1' })
     })
 })

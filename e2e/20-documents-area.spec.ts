@@ -1,4 +1,4 @@
-import { expect, newAccount, projectOf, signedInAs, test } from './support/app'
+import { expect, newAccount, pickProject, projectOf, signedInAs, test } from './support/app'
 
 // LAM-97: documents are browsed globally and per project, filtered by project
 // and type, and each opens at its own URL, also pasted into a fresh tab.
@@ -23,14 +23,15 @@ test('browse, filter and open documents by URL', async ({ page, context, baseURL
     await expect(list.getByRole('link', { name: 'Filed in project' })).toBeVisible()
     await expect(list.getByRole('link', { name: 'Loose note' })).toBeVisible()
 
-    await page.getByLabel('Project', { exact: true }).selectOption(world.projectId)
+    await pickProject(page, 'Project', world.projectName)
     await expect(list.getByRole('link', { name: 'Filed in project' })).toBeVisible()
     await expect(list.getByRole('link', { name: 'Loose note' })).toHaveCount(0)
 
     // LAM-170: the filter is in the address, so a reload keeps it.
-    await expect(page).toHaveURL(new RegExp(`/documents\\?project=${world.projectId}$`))
+    // LFW-3: with its team, which the address carries too.
+    await expect(page).toHaveURL(new RegExp(`/documents\\?team=${world.teamId}&project=${world.projectId}$`))
     await page.reload()
-    await expect(page.getByLabel('Project', { exact: true })).toHaveValue(world.projectId)
+    await expect(page.getByLabel('Project', { exact: true })).toContainText(world.projectName)
     await expect(list.getByRole('link', { name: 'Filed in project' })).toBeVisible()
     await expect(list.getByRole('link', { name: 'Loose note' })).toHaveCount(0)
 
