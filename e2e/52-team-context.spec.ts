@@ -221,23 +221,21 @@ test.describe('at phone width', () => {
 
 // The picker opened while the first lists are still on their way (a slow machine, or CI):
 // it stays open, says it is loading, fills in and lands on the right level (LFW-3 follow-up).
-test('the project picker opened during the first load stays open and fills in', async ({ page, context, baseURL }) => {
+test('the project picker opened during the first load stays open and fills in', async ({ browser, baseURL }) => {
     const owner = await newAccount('context-slow')
     const { red, blue } = await twoTeams(owner)
-    await signedInAs(context, owner, baseURL!)
-    // Picked last time: Blue.
-    await page.goto(`/documents?team=${blue.id}`)
-    await expect(documents(page).getByRole('link', { name: 'Blue handbook' })).toBeVisible()
-
-    // A fresh tab, with the first lists held back.
-    const slow = await context.newPage()
+    // Another device (its own empty local database), with the first lists held back; the
+    // pick it starts on comes with the address.
+    const device = await browser.newContext()
+    await signedInAs(device, owner, baseURL!)
+    const slow = await device.newPage()
     for (const list of ['teams', 'projects', 'documents']) {
         await slow.route(`**/api/v1/${list}/list`, async (route) => {
             await new Promise((resolve) => setTimeout(resolve, 1500))
             await route.continue()
         })
     }
-    await slow.goto('/documents')
+    await slow.goto(`/documents?team=${blue.id}`)
     await slow.getByLabel('Project', { exact: true }).click()
     const panel = slow.getByRole('dialog', { name: 'Project', exact: true })
     await expect(panel.getByRole('status')).toHaveText('Loading teams…')
@@ -250,5 +248,5 @@ test('the project picker opened during the first load stays open and fills in', 
     await expect(panel).toHaveCount(0)
     await expect(slow).toHaveURL(new RegExp(`/documents\\?team=${red.id}&project=${red.projects[0].id}$`))
     await expect(documents(slow).getByRole('link', { name: 'Apple spec' })).toBeVisible()
-    await slow.close()
+    await device.close()
 })
