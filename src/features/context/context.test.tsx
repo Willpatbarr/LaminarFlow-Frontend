@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import { connectSyncToSession, sync, wipeLocalData } from '@/sync'
-import { doc, listRoutes, ME, page, PROJECT, TEAM, ticket } from '@/sync/testing/harness'
+import { deferred, doc, listRoutes, ME, page, PROJECT, TEAM, ticket } from '@/sync/testing/harness'
 import { openApp, startAnonymous, type Routes } from '@/testing/app'
 import { bodyOf, ok } from '@/testing/fetch'
 import { pickProject } from '@/testing/pickers'
@@ -308,5 +308,71 @@ describe('one team (LFW-3)', () => {
         await openApp('/tickets', listRoutes(TICKETS.filter((t) => t.project_id === 'p-1')))
         const picker = await screen.findByRole('combobox', { name: 'Team' })
         expect(within(picker).getAllByRole('option').map((option) => option.textContent)).toEqual(['Core'])
+    })
+})
+
+describe('the project picker during the first load (LFW-3 follow-up)', () => {
+    it('opened before the lists arrive, stays open and lands on the right level when they do', async () => {
+        const gate = deferred()
+        const base = listRoutes([], [doc({ id: 'd-a', title: 'In project', project_id: 'p-1' })])
+        await openApp('/documents', {
+            ...base,
+            'POST /api/v1/teams/list': async () => {
+                await gate.promise
+                return page([TEAM])
+            },
+        })
+        const user = userEvent.setup()
+        const field = await screen.findByLabelText('Project')
+        await user.click(field)
+        // Said while there is nothing to list yet.
+        expect(within(await screen.findByRole('dialog', { name: 'Project' })).getByRole('status')).toHaveTextContent('Loading teams…')
+
+        gate.resolve(undefined as never)
+        await screen.findByRole('link', { name: 'In project' })
+        // Still open, and (one team) on that team's projects, the current one focused.
+        const panel = screen.getByRole('dialog', { name: 'Project' })
+        expect(await within(panel).findByRole('button', { name: 'Launch' })).toBeInTheDocument()
+        await waitFor(() => expect(within(panel).getByRole('button', { name: 'All projects' })).toHaveFocus())
+        await user.click(within(panel).getByRole('button', { name: 'Launch' }))
+        await waitFor(() => expect(screen.getByLabelText('Project')).toHaveTextContent('Launch'))
+    })
+
+    it('with two teams, lands on the picked team once the lists arrive', async () => {
+        remember('team-2')
+        const gate = deferred()
+        await openApp(
+            '/documents',
+            twoTeams({
+                'POST /api/v1/teams/list': async () => {
+                    await gate.promise
+                    return page([TEAM, FIELD])
+                },
+            }),
+        )
+        const user = userEvent.setup()
+        await user.click(await screen.findByLabelText('Project'))
+        const panel = await screen.findByRole('dialog', { name: 'Project' })
+        gate.resolve(undefined as never)
+        expect(await within(panel).findByRole('button', { name: 'Survey' })).toBeInTheDocument()
+        await waitFor(() => expect(within(panel).getByRole('button', { name: 'All projects in Field' })).toHaveFocus())
+        expect(screen.getByRole('dialog', { name: 'Project' })).toBe(panel)
+    })
+
+    it('keeps what was set on the page during the first load, through the team filled into the address', async () => {
+        const gate = deferred()
+        const history = await openApp('/documents', {
+            ...listRoutes([], [doc({ id: 'd-a', title: 'In project', project_id: 'p-1' })]),
+            'POST /api/v1/teams/list': async () => {
+                await gate.promise
+                return page([TEAM])
+            },
+        })
+        const user = userEvent.setup()
+        await user.selectOptions(await screen.findByLabelText('Type'), 'aspect')
+        gate.resolve(undefined as never)
+        await waitFor(() => expect(history.get()).toBe('/documents?team=team-1'))
+        expect(screen.getByLabelText('Type')).toHaveValue('aspect')
+        expect(await screen.findByText('No documents match these filters')).toBeInTheDocument()
     })
 })
