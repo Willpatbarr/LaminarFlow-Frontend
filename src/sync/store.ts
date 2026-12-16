@@ -213,7 +213,11 @@ function refresh(running: Running, change: SyncChange): Promise<void> {
 
     setState((draft) => {
         draft.hydration = status.hydration
-        draft.hydrated = status.hydrated
+        // Not `hydrated`: it is set below, with the rows. "The server has answered" read
+        // before its rows are here is "this account has no team" for a moment, and the
+        // shell swapped the page for the no-team screen and back, losing whatever was
+        // open or being typed on it (LFW-3 follow-up).
+        if (!status.hydrated) draft.hydrated = false
         draft.paused = status.paused
         draft.hydrationFailure = status.hydrationFailure
         // The id swap is applied to the row in place, before the read below:
@@ -245,6 +249,7 @@ function refresh(running: Running, change: SyncChange): Promise<void> {
         if (mine !== latestRead || current !== running) return
         setState((draft) => {
             draft.loaded = true
+            draft.hydrated = status.hydrated
             reconcile(snapshot.teams, 'id')(draft.teams)
             reconcile(snapshot.projects, 'id')(draft.projects)
             reconcile(snapshot.statuses, 'id')(draft.statuses)

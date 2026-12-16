@@ -1,4 +1,4 @@
-import { createMemo, createSignal, createUniqueId, For, Show } from 'solid-js'
+import { createEffect, createMemo, createSignal, createUniqueId, For, Show } from 'solid-js'
 
 import { Icon } from '@/components/ui/icons/Icon'
 import { Popover } from '@/components/ui/Popover'
@@ -85,9 +85,15 @@ export function ProjectPicker(props: ProjectPickerProps) {
     }
     const empty = () => props.value.team === null && props.value.project === null
 
-    // Which level the panel shows: a team's projects, or the teams (null). Set each time it
-    // opens: the chosen team, else the picked one, else the only one.
-    const [level, setLevel] = createSignal<string | null>(null)
+    // Which level the panel shows: a team's projects, or the teams (null). Until the person
+    // moves between levels it follows the data: the chosen team, else the picked one, else
+    // the only one. So a picker opened during the first load, before the teams are here,
+    // lands on the right level when they arrive; once the person has moved, it stays put.
+    const [movedTo, setMovedTo] = createSignal<{ level: string | null } | null>(null)
+    const level = () => {
+        const moved = movedTo()
+        return moved ? moved.level : openingLevel()
+    }
     const openingLevel = () => {
         if (props.teamOnly) return null
         if (oneTeam()) return groups()[0].team.id
@@ -112,9 +118,23 @@ export function ProjectPicker(props: ProjectPickerProps) {
         })
     }
     function goTo(next: string | null) {
-        setLevel(next)
+        setMovedTo({ level: next })
         focusFirst()
     }
+    // The first item takes focus once there is one: on opening, and when the lists arrive
+    // after it opened empty. Never away from an item the person is already on.
+    createEffect(
+        () => (open() ? `${level()}|${groups().length}|${levelGroup()?.projects.length ?? -1}` : null),
+        (shape) => {
+            if (!shape) return
+            queueMicrotask(() => {
+                const active = document.activeElement
+                if (active instanceof Element && active.closest(ITEM) && panel?.contains(active)) return
+                if (active && active !== document.body && !active.closest('.popover')) return
+                focusFirst()
+            })
+        },
+    )
 
     function onKeyDown(event: KeyboardEvent) {
         const items = [...(panel?.querySelectorAll<HTMLElement>(ITEM) ?? [])]
@@ -149,7 +169,7 @@ export function ProjectPicker(props: ProjectPickerProps) {
                 open={open()}
                 onOpenChange={(next) => {
                     if (next) {
-                        setLevel(openingLevel())
+                        setMovedTo(null)
                         focusFirst()
                     }
                     setOpen(next)
@@ -195,6 +215,11 @@ export function ProjectPicker(props: ProjectPickerProps) {
                                     <>
                                         <p class="row-menu__head t-overline" id={`${id}-teams`}>
                                             Teams
+                                        </p>
+                                        {/* Opened during the first load: said, not an empty list. The teams
+                                            fill in below when they arrive, and focus moves to the first. */}
+                                        <p class="project-picker__empty t-meta" role="status">
+                                            {groups().length === 0 ? 'Loading teams…' : ''}
                                         </p>
                                         <ul class="project-picker__list" aria-labelledby={`${id}-teams`}>
                                             <Show when={props.allow?.allTeams && groups().length > 1}>

@@ -71,3 +71,8 @@
     min-height: var(--touch-target);
   }
 }
+
+/* The loading line takes no room once there is nothing to say. */
+p.project-picker__empty:empty {
+  display: none;
+}
