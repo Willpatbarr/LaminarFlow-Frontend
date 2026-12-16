@@ -194,7 +194,7 @@ export function DocumentList(props: DocumentListProps) {
         <div class="doclist" aria-busy={busy() ? 'true' : undefined}>
             <div class="doclist__toolbar" role="group" aria-label="Document filters">
                 <Show when={props.projectId === undefined}>
-                    <div class="doclist__select">
+                    <div class="doclist__select doclist__select--project">
                         <ProjectPicker
                             label="Project"
                             value={choice()}

@@ -558,11 +558,20 @@ function ProjectTickets(props: ProjectTicketsProps) {
                                                         fallback={<StatusPill label={group().title} hue="slate" />}
                                                     >
                                                         {(status) => (
-                                                            <StatusPill
-                                                                label={status().name}
-                                                                hue={hueFor(status().color)}
-                                                                active={isStarted(status())}
-                                                            />
+                                                            <>
+                                                                <StatusPill
+                                                                    label={status().name}
+                                                                    hue={hueFor(status().color)}
+                                                                    active={isStarted(status())}
+                                                                />
+                                                                {/* Several teams: whose status this is, as two teams'
+                                                                    "To Do" are two statuses (LFW-3). */}
+                                                                <Show when={teamsShown() > 1}>
+                                                                    <span class="tickets__group-team t-meta">
+                                                                        {sync.teams.find((team) => team.id === status().team_id)?.name ?? 'Another team'}
+                                                                    </span>
+                                                                </Show>
+                                                            </>
                                                         )}
                                                     </Show>
                                                 </Show>

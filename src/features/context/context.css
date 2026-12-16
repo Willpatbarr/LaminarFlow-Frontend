@@ -1,6 +1,15 @@
 /* The project picker (LFW-3): a field like the Select, opening a list of teams, then of a
  * team's projects. The list's rows are the row menu's. */
+.project-picker,
+.project-picker .select {
+  min-width: 0;
+}
+
+/* A long "Team › Project" is cut with an ellipsis inside the field, never past it. */
 .project-picker__field {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
   overflow: hidden;
   text-align: start;
   text-overflow: ellipsis;

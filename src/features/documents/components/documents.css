@@ -203,6 +203,12 @@
   width: 11rem;
 }
 
+/* The project picker names a team too ("Core › Launch"): room for both. */
+.doclist__select--project {
+  flex-basis: 16rem;
+  width: 16rem;
+}
+
 .doclist__clear {
   display: flex;
   flex: 0 0 8.5rem;
