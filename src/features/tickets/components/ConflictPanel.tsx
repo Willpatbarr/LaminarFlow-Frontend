@@ -264,7 +264,7 @@ export function ConflictPanel(props: ConflictPanelProps) {
 }
 
 /** "a", "a and b", "a, b and c". */
-function list(names: string[]): string {
+export function list(names: string[]): string {
     return names.length < 2 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
 }
 

@@ -2,6 +2,8 @@ import { createSignal, createUniqueId, For, Show } from 'solid-js'
 
 import type { AspectField } from '@/features/aspects/api'
 import { Button } from '@/components/ui/Button'
+import { Modal } from '@/components/ui/Modal'
+import { list } from '@/features/tickets/components/ConflictPanel'
 import { RelativeTime } from '@/features/tickets/components/RelativeTime'
 import { sync, type Doc, type DocConflict } from '@/sync'
 
@@ -31,6 +33,7 @@ type Difference = { field: string; mine: string; theirs: string }
 // when it changed.
 export function DocumentConflictPanel(props: DocumentConflictPanelProps) {
     const headingId = createUniqueId()
+    const [confirming, setConfirming] = createSignal(false)
     const [busy, setBusy] = createSignal(false)
 
     const theirs = () => props.conflict.current
@@ -60,6 +63,27 @@ export function DocumentConflictPanel(props: DocumentConflictPanelProps) {
         }
         return found
     }
+
+    // What "Keep theirs" sets aside, by name. For a document that is the whole
+    // edit, so `only` does not narrow it: words anywhere in it, and a move or a
+    // change of type that is not shown side by side above.
+    const loses = (): string[] => {
+        const mine = props.mine
+        const other = theirs()
+        const names: string[] = []
+        if (mine.title !== other.title) names.push('title')
+        for (const key of new Set([...Object.keys(mine.body), ...Object.keys(other.body)])) {
+            if ((mine.body[key] ?? '') === (other.body[key] ?? '')) continue
+            const name = props.fields?.find((f) => f.id === key)?.label ?? 'text'
+            if (!names.includes(name)) names.push(name)
+        }
+        if (mine.project_id !== other.project_id) {
+            if (archived() || !shown('project_id')) names.push('project')
+        } else if ((mine.folder_id ?? null) !== (other.folder_id ?? null)) names.push('folder')
+        if (mine.type !== other.type || mine.aspect_type_id !== other.aspect_type_id) names.push('document type')
+        return names
+    }
+    const keepTheirsLabel = () => (archived() ? 'Discard my change' : 'Keep theirs')
 
     async function run(action: () => Promise<unknown>) {
         setBusy(true)
@@ -106,8 +130,15 @@ export function DocumentConflictPanel(props: DocumentConflictPanelProps) {
             </p>
 
             <div class="conflict__actions">
-                <Button variant="secondary" disabled={busy()} onClick={() => void run(props.onKeepTheirs)}>
-                    {archived() ? 'Discard my change' : 'Keep theirs'}
+                <Button
+                    variant="secondary"
+                    disabled={busy()}
+                    onClick={() => {
+                        if (loses().length > 0) setConfirming(true)
+                        else void run(props.onKeepTheirs)
+                    }}
+                >
+                    {keepTheirsLabel()}
                 </Button>
                 <Show when={!archived()}>
                     <Button variant="secondary" disabled={busy()} onClick={() => void run(props.onUseMine)}>
@@ -118,6 +149,19 @@ export function DocumentConflictPanel(props: DocumentConflictPanelProps) {
                     Keep mine as a new document
                 </Button>
             </div>
+
+            <Show when={confirming()}>
+                <Modal
+                    title="Set your version aside?"
+                    consequence={`Your ${list(loses())} ${loses().length > 1 ? 'are' : 'is'} not kept. To keep ${loses().length > 1 ? 'them' : 'it'}, choose “Keep mine as a new document” instead.`}
+                    confirm={keepTheirsLabel()}
+                    onConfirm={() => {
+                        setConfirming(false)
+                        void run(props.onKeepTheirs)
+                    }}
+                    onCancel={() => setConfirming(false)}
+                />
+            </Show>
         </section>
     )
 }
