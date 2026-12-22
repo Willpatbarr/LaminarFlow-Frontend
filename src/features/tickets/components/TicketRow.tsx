@@ -1,4 +1,4 @@
-import { createSignal, For, Match, Show, Switch } from 'solid-js'
+import { createMemo, createSignal, For, Match, Show, Switch } from 'solid-js'
 
 import { denial } from '@/features/auth'
 import { Button } from '@/components/ui/Button'
@@ -20,6 +20,7 @@ import {
     updateTicket,
     type Status,
     type Ticket,
+    type TicketConflict,
 } from '@/sync'
 
 import { BLANK_TITLE, overMessage, titleCount } from '../limits'
@@ -111,6 +112,17 @@ const DEFAULT_CELLS = ['status', 'assignee']
 // Archive (E and S belong to the ticket page), so there is no shortcut to
 // show beside them yet.
 
+type Conflicted = {
+    entryId: number
+    kind: 'update' | 'archive'
+    conflict: TicketConflict
+    clashing?: string[]
+} | null
+
+const sameConflict = (a: Conflicted, b: Conflicted) =>
+    a === b ||
+    (!!a && !!b && a.entryId === b.entryId && a.kind === b.kind && a.conflict === b.conflict && a.clashing === b.clashing)
+
 function LoadedTicketRow(props: LoadedRow) {
     const cells = () => props.columns ?? DEFAULT_CELLS
     const nameOf = (rows: { id: string; name: string }[], id: string | null) =>
@@ -128,8 +140,11 @@ function LoadedTicketRow(props: LoadedRow) {
     const describedBy = () => ['id', ...cells()].map(cellId).join(' ')
 
     // The parked change that collided with someone else's, if the head of this
-    // ticket's queue is one.
-    const conflicted = () => {
+    // ticket's queue is one. The same collision stays the same value: the panel is
+    // built from it, and building it again would close the question it is asking
+    // (LFW-83: opening that dialog takes the pointer off the list, which places
+    // its rows again).
+    const conflicted = createMemo<Conflicted>(() => {
         const head = ticketHead(id())
         return head?.state === 'conflict' && head.conflict
             ? {
@@ -139,7 +154,7 @@ function LoadedTicketRow(props: LoadedRow) {
                   clashing: head.clashing,
               }
             : null
-    }
+    }, { equals: sameConflict })
     // Read-only until the user decides, as on the page.
     const locked = () => conflicted() !== null || archiveOnHold(id())
 
