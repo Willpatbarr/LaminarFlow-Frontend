@@ -812,10 +812,14 @@ export async function updateTicket(id: string, patch: Partial<TicketFields>, opt
     return found
 }
 
-export async function archiveTicket(id: string): Promise<boolean> {
-    const found = await running().engine.archiveTicket(resolveTicketId(id))
+/** Resolves with the ticket as it was when it was archived, or null if there was
+ *  no such ticket. A row on screen can still be behind an edit just made. */
+export async function archiveTicket(id: string): Promise<Ticket | null> {
+    const { engine } = running()
+    const found = await engine.archiveTicket(resolveTicketId(id))
+    const archived = found ? engine.archivedTicket(resolveTicketId(id)) : null
     await caughtUp()
-    return found
+    return archived
 }
 
 /** Undoes an archive. Pass the ticket as it was before it was archived. Resolves

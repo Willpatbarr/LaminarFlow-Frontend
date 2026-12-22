@@ -971,6 +971,68 @@ describe('unarchive', () => {
         expect(await local(db)).toMatchObject({ outbox: [], tickets: [{ id: 't-1', version: 4 }] })
     })
 
+    // LFW-92. The caller's snapshot can be older than what was archived: a rename
+    // still on its way, or a teammate's change that the rename was merged with.
+    for (const when of ['after the archive was answered', 'while the archive is on the wire']) {
+        it(`restores the ticket as the server archived it, not the caller's older copy: ${when}`, async () => {
+            const archiveAnswer = deferred()
+            const puts: { match: string | null; title: string; description: string }[] = []
+            stubFetch({
+                ...listRoutes([ticket({ title: 'Old', description: '', version: 2 })]),
+                'PUT /api/v1/tickets/t-1': async (request) => {
+                    const { title, description } = await bodyOf(request)
+                    const match = request.headers.get('If-Match')
+                    puts.push({ match, title, description })
+                    // Someone described the ticket meanwhile, at version 3.
+                    if (match === '"2"') return conflictBody('ticket_conflict', ticket({ title: 'Old', description: 'Theirs', version: 3 }), 'acc-other')
+                    return ok(ticket({ title, description, version: Number(match!.replaceAll('"', '')) + 1 }))
+                },
+                'DELETE /api/v1/tickets/t-1': () => archiveAnswer.promise,
+                'POST /api/v1/tickets/t-1/unarchive': () => noContent(6),
+            })
+            const { engine, db } = await startEngine()
+            const stale = ticket({ title: 'Old', description: '', version: 2 })
+            await engine.updateTicket('t-1', { title: 'Old ed' })
+            await engine.archiveTicket('t-1')
+            await vi.waitFor(() => expect(puts).toHaveLength(2))
+            await vi.waitFor(async () => expect((await local(db)).outbox).toMatchObject([{ kind: 'archive' }]))
+            if (when.startsWith('after')) {
+                archiveAnswer.resolve(noContent(5))
+                await engine.idle()
+            }
+            await engine.unarchiveTicket(stale)
+            expect((await local(db)).tickets).toMatchObject([{ title: 'Old ed', description: 'Theirs' }])
+            archiveAnswer.resolve(noContent(5))
+            await engine.idle()
+            expect(await local(db)).toMatchObject({ outbox: [], tickets: [{ title: 'Old ed', description: 'Theirs', version: 6 }] })
+
+            // A later edit of something else sends the newer values along, not the old ones.
+            await engine.updateTicket('t-1', { assignee_id: ME })
+            await engine.idle()
+            expect(puts.at(-1)).toEqual({ match: '"6"', title: 'Old ed', description: 'Theirs' })
+        })
+    }
+
+    it('restores what the server holds when someone else had changed and archived it first', async () => {
+        const seen: (string | null)[] = []
+        stubFetch({
+            ...listRoutes([ticket({ title: 'Old', version: 2 })]),
+            'DELETE /api/v1/tickets/t-1': () => conflictBody('ticket_archived', ticket({ title: 'Theirs', version: 4 }), 'acc-other'),
+            'POST /api/v1/tickets/t-1/unarchive': (request) => {
+                seen.push(request.headers.get('If-Match'))
+                return noContent(5)
+            },
+        })
+        const { engine, db } = await startEngine()
+        await engine.archiveTicket('t-1')
+        await engine.idle()
+        await engine.unarchiveTicket(ticket({ title: 'Old', version: 2 }))
+        await engine.idle()
+
+        expect(seen).toEqual(['"4"'])
+        expect(await local(db)).toMatchObject({ outbox: [], tickets: [{ title: 'Theirs', version: 5 }] })
+    })
+
     it("parks a restore that collided with someone else's change, and discarding it leaves the ticket archived", async () => {
         stubFetch({
             ...listRoutes([ticket({ version: 2 })]),

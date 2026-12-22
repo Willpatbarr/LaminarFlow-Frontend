@@ -13,11 +13,10 @@ const [archivedTicket, setArchivedTicket] = createSignal<Ticket | null>(null)
 /** Archives through the outbox and offers to undo it. Resolves false if there
  *  was no such ticket. */
 export async function archiveWithUndo(ticket: Ticket): Promise<boolean> {
-    // A plain copy: the store's row changes under a held reference.
-    const snapshot = { ...ticket }
-    const found = await archiveTicket(ticket.id)
-    if (found) setArchivedTicket(snapshot)
-    return found
+    // Not the caller's row: it may not show an edit saved a moment ago (LFW-92).
+    const archived = await archiveTicket(ticket.id)
+    if (archived) setArchivedTicket(archived)
+    return archived !== null
 }
 
 /** For tests, and for sign-out. */

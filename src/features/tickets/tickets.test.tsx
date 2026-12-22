@@ -469,6 +469,27 @@ describe('archiving from the list, with undo', () => {
         await vi.waitFor(() => expect(calls).toEqual(['DELETE "2"', 'POST "3"']))
     })
 
+    it('keeps a rename made just before the archive, in the toast and after Undo (LFW-92)', async () => {
+        await open('/tickets', {
+            ...listRoutes([ticket({ id: 't-1', title: 'Oops', version: 2 })]),
+            'PUT /api/v1/tickets/t-1': async (request) => ok(ticket({ id: 't-1', title: (await bodyOf(request)).title, version: 3 })),
+            'DELETE /api/v1/tickets/t-1': () => noContent(4),
+            'POST /api/v1/tickets/t-1/unarchive': () => noContent(5),
+        })
+        const user = userEvent.setup()
+        await user.click(await screen.findByRole('button', { name: 'Edit Oops' }))
+        const field = screen.getByRole('textbox', { name: 'Title' })
+        await user.type(field, ' ed')
+        // Saved and archived in one go: the row has not been redrawn in between.
+        fireEvent.submit(field.closest('form')!)
+        fireEvent.click(await screen.findByRole('button', { name: /^Archive Oops/ }))
+
+        expect(await screen.findByText('Archived “Oops ed”')).toBeInTheDocument()
+        await vi.waitFor(() => expect(sync.outbox).toEqual([]))
+        await user.click(screen.getByRole('button', { name: 'Undo' }))
+        await vi.waitFor(() => expect(sync.tickets).toMatchObject([{ id: 't-1', title: 'Oops ed', version: 5 }]))
+    })
+
     it('offers Undo after archiving from the ticket page too', async () => {
         await open('/tickets/t-1', {
             ...listRoutes([ticket({ id: 't-1', title: 'From the page', version: 2 })]),
