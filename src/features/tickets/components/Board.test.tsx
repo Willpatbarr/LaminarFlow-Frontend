@@ -95,6 +95,30 @@ describe('moving a card', () => {
         await waitFor(() => expect(moves).toEqual([{ status_id: 's-doing', position: 2048 }]))
     })
 
+    it('each arrow key announces where the card is now, and the drop says the same place (LFW-63)', async () => {
+        const user = userEvent.setup()
+        const moved = ticket({ id: 't-1', title: 'First', status_id: 's-doing', position: 2048, version: 2 })
+        await open({ 'POST /api/v1/tickets/t-1/move': () => ok(moved) })
+        await waitFor(() => expect(titles('To Do')).toEqual(['First', 'Second']))
+        const said = () => document.querySelector('.board > [role="status"]')!.textContent
+
+        within(screen.getByRole('region', { name: 'To Do' })).getByRole('listitem', { name: 'First' }).focus()
+        await user.keyboard(' ')
+        await waitFor(() => expect(said()).toMatch(/^Picked up First\./))
+        for (const [key, place] of [
+            ['{ArrowDown}', 'To Do, position 2 of 2'],
+            // Already last: it stays, and says so.
+            ['{ArrowDown}', 'To Do, position 2 of 2'],
+            ['{ArrowUp}', 'To Do, position 1 of 2'],
+            ['{ArrowRight}', 'In Progress, position 1 of 2'],
+            ['{ArrowDown}', 'In Progress, position 2 of 2'],
+            [' ', 'Dropped in In Progress, position 2 of 2.'],
+        ]) {
+            await user.keyboard(key)
+            await waitFor(() => expect(said()).toBe(place))
+        }
+    })
+
     it('Escape puts a lifted card back and writes nothing', async () => {
         const user = userEvent.setup()
         const moves: unknown[] = []

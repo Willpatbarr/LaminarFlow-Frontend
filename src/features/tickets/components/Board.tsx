@@ -145,10 +145,14 @@ export function Board(props: BoardProps) {
         setLift({ ticketId: ticket.id, columnId: column.id, index: cards(column).findIndex((card) => card.id === ticket.id), by })
     }
 
-    function steer(next: Omit<Lift, 'ticketId' | 'by'>) {
+    // Returns the lift as it is after the step: reading `lift()` right after the
+    // write still gives the one before it.
+    function steer(next: Omit<Lift, 'ticketId' | 'by'>): Lift | null {
         const now = lift()
-        if (!now || (now.columnId === next.columnId && now.index === next.index)) return
-        setLift({ ...now, ...next })
+        if (!now || (now.columnId === next.columnId && now.index === next.index)) return now
+        const moved = { ...now, ...next }
+        setLift(moved)
+        return moved
     }
 
     function where(l: Lift) {
@@ -239,12 +243,13 @@ export function Board(props: BoardProps) {
         }
         const column = columns().find((candidate) => candidate.id === l.columnId)
         if (!column) return
+        let now: Lift | null = l
         switch (event.key) {
             case 'ArrowUp':
             case 'ArrowDown': {
                 event.preventDefault()
                 const index = Math.max(0, Math.min(l.index + (event.key === 'ArrowUp' ? -1 : 1), others(column).length))
-                steer({ columnId: column.id, index })
+                now = steer({ columnId: column.id, index })
                 break
             }
             case 'ArrowLeft':
@@ -253,7 +258,7 @@ export function Board(props: BoardProps) {
                 const open = shown().filter(accepts)
                 const at = open.findIndex((candidate) => candidate.id === column.id)
                 const next = open[at + (event.key === 'ArrowLeft' ? -1 : 1)]
-                if (next) steer({ columnId: next.id, index: Math.min(l.index, others(next).length) })
+                if (next) now = steer({ columnId: next.id, index: Math.min(l.index, others(next).length) })
                 break
             }
             case ' ':
@@ -268,7 +273,6 @@ export function Board(props: BoardProps) {
             default:
                 return
         }
-        const now = lift()
         if (now) say(where(now))
     }
 
