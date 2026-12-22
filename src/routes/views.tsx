@@ -12,7 +12,7 @@ import { RelativeTime } from '@/features/tickets/components/RelativeTime'
 import { viewUrl } from '@/features/tickets/savedViews/savedView'
 import { scopeOf } from '@/features/context/pick'
 import { ALL_TEAMS } from '@/features/context/rules'
-import { canEditSavedView, deleteSavedView, isLoading, savedViewById, sync, type SavedView } from '@/sync'
+import { askForSavedView, canEditSavedView, deleteSavedView, isLoading, savedViewById, sync, type SavedView } from '@/sync'
 
 import { viewer } from './viewer'
 import './views.css'
@@ -144,11 +144,33 @@ export function ViewsPage() {
 // /views/:id: opening a saved view is going to the list or board with the setup
 // it saved in the address (viewUrl), its team or project included (LFW-3): the address
 // then makes that the pick. Nothing is shown of its own.
+// The server is asked first: nothing announces that somebody else deleted a view, so
+// this device's copy may be of one that is gone (LFW-71). The copy is what opens when
+// the server cannot say.
 export function ViewPage() {
     usePageTitle(() => 'Views')
     const params = useParams<{ id: string }>()
     const navigate = useNavigate()
-    const view = () => (busy() ? undefined : savedViewById(params.id))
+    const [answer, setAnswer] = createSignal<{ id: string; view: SavedView | null | undefined } | null>(null)
+    const asking = () => busy() || answer()?.id !== params.id
+    const view = () => {
+        const said = answer()?.view
+        return asking() || said === null ? undefined : (savedViewById(params.id) ?? said)
+    }
+
+    createEffect(
+        () => (busy() ? null : params.id),
+        (id) => {
+            if (!id) return
+            let current = true
+            void askForSavedView(id).then((found) => {
+                if (current) setAnswer({ id, view: found })
+            })
+            return () => {
+                current = false
+            }
+        },
+    )
 
     createEffect(
         () => {
@@ -163,9 +185,9 @@ export function ViewPage() {
     return (
         <Show when={session.status !== 'unknown'}>
           <PageLayout>
-            <section aria-busy={busy() ? 'true' : undefined}>
+            <section aria-busy={asking() ? 'true' : undefined}>
                 <Show
-                    when={!busy() && !view()}
+                    when={!asking() && !view()}
                     fallback={
                         <p class="visually-hidden" role="status">
                             Opening view…

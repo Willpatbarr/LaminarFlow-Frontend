@@ -2,6 +2,7 @@ import { classify } from '@/api/errors'
 
 import type { EntityTables, SyncDb, SyncTx } from './db'
 import { rulesFor } from './entities'
+import { savedViewEntity } from './entities/savedView'
 import {
     createRemote,
     ListFailure,
@@ -34,6 +35,7 @@ import {
     type SprintFields,
     type NewDoc,
     type NewStatus,
+    type SavedView,
     type Status,
     type StatusFields,
     type NewTicket,
@@ -180,6 +182,10 @@ export type SyncEngine = {
     idle(): Promise<void>
     /** Pulls every list from the server. Resolves true if it was applied. */
     hydrate(): Promise<boolean>
+    /** Lists the saved views alone again: the change feed never mentions them
+     *  (LFW-71). Does nothing while offline or paused; a failure is not
+     *  reported, the next call asks again. */
+    refreshSavedViews(): void
     status(): EngineStatus
     /** The four writes, for any registered entity. Each shows its result in the
      *  local row at once and queues the request; see the ticket spellings
@@ -340,6 +346,7 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
     let hydrateWaiters: ((applied: boolean) => void)[] = []
     let hydrateFailures = 0
     let hydrateRetryAt = 0
+    let savedViewsWanted = false
 
     // The entry on the wire. A queued edit may be folded into an entry that
     // has not been sent, never into this one.
@@ -1019,25 +1026,30 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
         // resolved: its row on screen is left exactly as it is.
         const dirty = new Set((await tx.outbox.all()).map((entry) => entry.entity_id))
         for (const entity of Object.keys(server.rows) as EntityName[]) {
-            const { rows, server: copies } = tables(tx, entity)
-            const listed = new Set<string>()
-            const owned = rulesFor(entity).owned
-            for (const row of server.rows[entity]) {
-                listed.add(row.id)
-                await copies.put(row)
-                if (!dirty.has(row.id)) await rows.put(row)
-                else if (owned) await keepOwned(rows, row, owned)
-            }
+            await applyList(tx, entity, server.rows[entity], dirty)
+        }
+    }
 
-            // Gone from a complete list means archived somewhere else. With
-            // unsent changes it stays, and sending them is what reports the
-            // archive (409).
-            const known = [...(await copies.all()), ...(await rows.all())]
-            for (const row of known) {
-                if (listed.has(row.id) || dirty.has(row.id)) continue
-                await copies.delete(row.id)
-                await rows.delete(row.id)
-            }
+    // The server's complete list of one entity.
+    async function applyList(tx: SyncTx, entity: EntityName, list: { id: string }[], dirty: Set<string>) {
+        const { rows, server: copies } = tables(tx, entity)
+        const listed = new Set<string>()
+        const owned = rulesFor(entity).owned
+        for (const row of list) {
+            listed.add(row.id)
+            await copies.put(row)
+            if (!dirty.has(row.id)) await rows.put(row)
+            else if (owned) await keepOwned(rows, row, owned)
+        }
+
+        // Gone from a complete list means archived somewhere else. With
+        // unsent changes it stays, and sending them is what reports the
+        // archive (409).
+        const known = [...(await copies.all()), ...(await rows.all())]
+        for (const row of known) {
+            if (listed.has(row.id) || dirty.has(row.id)) continue
+            await copies.delete(row.id)
+            await rows.delete(row.id)
         }
     }
 
@@ -1088,6 +1100,41 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
             for (const resolve of waiters) resolve(applied)
             if (isRunning()) notify()
         }
+    }
+
+    // The part of a hydration that is about saved views, run by the same worker
+    // for the same reason (ONE WORKER above). Nothing is written, and no
+    // listener told, when the list is what this device already holds.
+    async function runSavedViews() {
+        savedViewsWanted = false
+        if (paused || !connectivity.isOnline()) return
+        try {
+            const list = await Promise.race([savedViewEntity.remote.list(deps.api), halted])
+            if (!list || !isRunning()) return
+            const changed = await db.write(async (tx) => {
+                const held = new Map((await tx.entity('saved_view').server.all()).map((view) => [view.id, view]))
+                const same = (view: SavedView) => {
+                    const copy = held.get(view.id)
+                    return copy !== undefined && copy.updated_at === view.updated_at && savedViewEntity.rules.sameFields(copy, view)
+                }
+                if (held.size === list.length && list.every(same)) return false
+                const dirty = new Set((await tx.outbox.all()).map((entry) => entry.entity_id))
+                await applyList(tx, 'saved_view', list, dirty)
+                return true
+            })
+            if (changed && isRunning()) notify()
+        } catch (error) {
+            if (!(error instanceof ListFailure)) throw error
+            if (error.kind !== 'unauthorized') return
+            paused = true
+            notify()
+        }
+    }
+
+    function refreshSavedViews() {
+        if (!isRunning()) return
+        savedViewsWanted = true
+        kick()
     }
 
     function hydrate(): Promise<boolean> {
@@ -1550,6 +1597,7 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
         // Attempted even when the browser says it is offline: the failure is
         // what tells the screen "could not load" instead of "still loading".
         if (hydrateWanted) await runHydration()
+        if (savedViewsWanted && isRunning()) await runSavedViews()
         // Also when nothing can be sent: the feed is not blocked by a pause or
         // by being offline, only by a request actually on the wire.
         await applyQueuedEvents()
@@ -1848,6 +1896,7 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
         stop,
         idle,
         hydrate,
+        refreshSavedViews,
         status: () => ({ hydration, hydrated, paused, hydrationFailure }),
         create,
         update,

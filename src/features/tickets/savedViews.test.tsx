@@ -6,9 +6,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { refresh } from '@/features/auth'
 import { createAppRouter } from '@/router'
-import { connectSyncToSession, wipeLocalData } from '@/sync'
+import { connectSyncToSession, sync, wipeLocalData } from '@/sync'
 import { BOARD, listRoutes, ME, page, ticket } from '@/sync/testing/harness'
-import { bodyOf, ok, stubFetch } from '@/testing/fetch'
+import { bodyOf, ok, problem, stubFetch } from '@/testing/fetch'
 import { ALL_PERMISSIONS } from '@/testing/permissions'
 
 // Saved views (LAM-118) through the real route tree, store and engine; only
@@ -131,6 +131,48 @@ describe('opening a view', () => {
         await open('/views/sv-nope', [TEAMS])
 
         expect(await screen.findByRole('heading', { name: 'View not found' })).toBeInTheDocument()
+    })
+})
+
+// Nothing is announced when somebody else makes or deletes a view (LFW-71).
+describe('a view somebody else changed', () => {
+    it('says View not found when a teammate has deleted it, though this device still holds it', async () => {
+        const views = [TEAMS]
+        const history = await open('/tickets', views, {
+            'GET /api/v1/saved-views/sv-team': () => problem(404, 'saved_view_not_found'),
+        })
+        const user = userEvent.setup()
+        const link = await screen.findByRole('link', { name: 'Team todo, team view' })
+        await vi.waitFor(() => expect(sync.hydrated).toBe(true))
+        views.pop()
+
+        await user.click(link)
+
+        expect(await screen.findByRole('heading', { name: 'View not found' })).toBeInTheDocument()
+        expect(screen.getByRole('link', { name: 'Back to views' })).toBeInTheDocument()
+        expect(history.get()).toBe('/views/sv-team')
+        await vi.waitFor(() => expect(screen.queryByRole('link', { name: 'Team todo, team view' })).not.toBeInTheDocument())
+    })
+
+    it('opens a view a teammate has just made from its address, and lists it', async () => {
+        const views: unknown[] = []
+        const history = await open('/tickets', views, { 'GET /api/v1/saved-views/sv-team': () => ok(TEAMS) })
+        await screen.findByText('No saved views yet')
+        await vi.waitFor(() => expect(sync.hydrated).toBe(true))
+        views.push(TEAMS)
+
+        history.set({ value: '/views/sv-team' })
+
+        await vi.waitFor(() => expect(history.get()).toContain('view=sv-team'))
+        expect(await screen.findByRole('link', { name: 'Team todo, team view' })).toBeInTheDocument()
+    })
+
+    it('opens this device\'s copy when the server cannot be asked', async () => {
+        const history = await open('/views/sv-team', [TEAMS], {
+            'GET /api/v1/saved-views/sv-team': () => problem(503, 'service_unavailable'),
+        })
+
+        await vi.waitFor(() => expect(history.get()).toContain('view=sv-team'))
     })
 })
 

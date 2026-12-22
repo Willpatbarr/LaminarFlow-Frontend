@@ -86,7 +86,9 @@ export function manualConnectivity(initiallyOnline = true) {
 /** The tab coming back to the front, when the test says so. */
 export function manualVisibility() {
     const listeners = new Set<() => void>()
+    let visible = true
     const visibility: Visibility = {
+        isVisible: () => visible,
         onVisible(fn) {
             listeners.add(fn)
             return () => listeners.delete(fn)
@@ -94,7 +96,11 @@ export function manualVisibility() {
     }
     return {
         visibility,
+        hide() {
+            visible = false
+        },
         show() {
+            visible = true
             for (const fn of listeners) fn()
         },
         /** How many listeners are still attached. */

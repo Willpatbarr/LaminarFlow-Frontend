@@ -5,6 +5,7 @@ import { classify } from '@/api/errors'
 import { toProblem } from '@/api/problem'
 
 import { DB_NAME, openSyncDb, type SyncDb } from './db'
+import { toSavedView } from './entities/savedView'
 import { sortStatuses } from './entities/status'
 import {
     createSyncEngine,
@@ -12,6 +13,7 @@ import {
     type EngineStatus,
     type SyncChange,
     type SyncEngine,
+    systemTimer,
     type Timer,
     type UpdateOptions,
 } from './engine'
@@ -77,7 +79,7 @@ import type {
     TicketFields,
     TicketSyncState,
 } from './types'
-import { identifierOf } from './types'
+import { identifierOf, isTempId } from './types'
 
 /*
 ╔═ store.ts ════════════════════════════════════════════════════════════════════════════
@@ -94,6 +96,7 @@ import { identifierOf } from './types'
 ║      epicsForProject, sprintsForProject, milestonesForProject, labelsForProject   what a ticket can be filed under (LAM-103)
 ║      savedViewById, savedViewsForTeam, canEditSavedView, savedViewHead,
 ║      createSavedView, updateSavedView, deleteSavedView   saved list and board views (LAM-118)
+║      askForSavedView                         one view as the server has it now (LFW-71)
 ║      boardById, boardsForProject, boardHead, updateBoard   boards and their columns (LAM-107)
 ║      documentById, documentSyncState, documentHead, createDocument, updateDocument,
 ║      archiveDocument, unarchiveDocument           the same, for documents (LAM-125)
@@ -300,6 +303,10 @@ const browserConnectivity: Connectivity = {
     },
 }
 
+/** How often the saved views are listed again while the tab is in front: the
+ *  change feed says nothing about them (LFW-71). */
+export const SAVED_VIEWS_EVERY_MS = 15_000
+
 export type StartOptions = {
     api?: SyncApi
     timer?: Timer
@@ -353,6 +360,24 @@ async function halt() {
     // even one frame.
     setState(reconcile(empty(), 'id'))
     flush()
+}
+
+// Asks for the saved views every so often while the tab is in front, and at once
+// when it comes back to the front. Returns the stop.
+function watchSavedViews(engine: SyncEngine, timer: Timer, visibility: Visibility): () => void {
+    let handle: unknown
+    const wait = () => {
+        handle = timer.set(() => {
+            if (visibility.isVisible()) engine.refreshSavedViews()
+            wait()
+        }, SAVED_VIEWS_EVERY_MS)
+    }
+    wait()
+    const offVisible = visibility.onVisible(() => engine.refreshSavedViews())
+    return () => {
+        timer.clear(handle)
+        offVisible()
+    }
 }
 
 /** Opens the local database for `accountId` and starts syncing. A database
@@ -421,8 +446,10 @@ export function startSync(accountId: string, options: StartOptions = {}): Promis
                 for (const listener of unauthorizedListeners) listener()
             },
         })
+        const visibility = socketOptions.visibility ?? browserVisibility
+        const stopWatching = watchSavedViews(engine, options.timer ?? systemTimer, visibility)
         const started: Running = { accountId, db, engine, socket, api, connectivity, off: () => {} }
-        started.off = engine.subscribe((change) => {
+        const unsubscribe = engine.subscribe((change) => {
             // A 401 anywhere (a send, a list) parks the engine; a socket opened
             // now would be refused too. `resume()` brings it back.
             socket.setPaused(engine.status().paused)
@@ -430,6 +457,10 @@ export function startSync(accountId: string, options: StartOptions = {}): Promis
             // A row made here may have its real id now: the dashboard's waiting edits may go.
             publishDashboardSignal({ type: 'other' })
         })
+        started.off = () => {
+            stopWatching()
+            unsubscribe()
+        }
         current = started
 
         // The pick kept in this browser; before LFW-3 only a project was kept, in the
@@ -873,6 +904,33 @@ export async function createSavedView(view: NewSavedView): Promise<SavedView> {
     const created = await running().engine.create('saved_view', plain(view))
     await caughtUp()
     return created
+}
+
+/** How long opening a view waits for the server before this device's copy will do. */
+const ASK_FOR_VIEW_MS = 3_000
+
+/** The saved view as the server has it now: null when there is none (deleted, or
+ *  not this account's to see), undefined when the server did not say (offline, an
+ *  error, no answer in time, or a view it has not been sent yet). */
+export async function askForSavedView(id: string): Promise<SavedView | null | undefined> {
+    const { api, connectivity, engine } = running()
+    const real = untrack(() => resolveId(id))
+    if (isTempId(real) || !connectivity.isOnline()) return undefined
+    let timeout: ReturnType<typeof setTimeout> | undefined
+    const late = new Promise<undefined>((resolve) => {
+        timeout = setTimeout(() => resolve(undefined), ASK_FOR_VIEW_MS)
+    })
+    const asked = api.GET('/api/v1/saved-views/{id}', { params: { path: { id: real } } }).catch(() => undefined)
+    const answer = await Promise.race([asked, late])
+    clearTimeout(timeout)
+    if (answer?.data) {
+        // Not in the sidebar yet: somebody has just made it.
+        if (!untrack(() => savedViewById(real))) engine.refreshSavedViews()
+        return toSavedView(answer.data)
+    }
+    if (!answer || classify(answer.response) !== 'not_found') return undefined
+    engine.refreshSavedViews()
+    return null
 }
 
 export async function updateSavedView(id: string, patch: Partial<SavedViewFields>): Promise<boolean> {
