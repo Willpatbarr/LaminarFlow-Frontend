@@ -2,11 +2,11 @@ import { Editor } from '@tiptap/core'
 import { Markdown } from '@tiptap/markdown'
 import { TaskItem, TaskList } from '@tiptap/extension-list'
 import Placeholder from '@tiptap/extension-placeholder'
-import StarterKit from '@tiptap/starter-kit'
 import { createEffect, createMemo, createSignal, createUniqueId, For, onSettled, Show, untrack } from 'solid-js'
 
 import { FieldFoot } from '../ui/CharacterCount'
 import { describedBy, isOver, type Count } from '../ui/count'
+import { TextKit } from './blockEscape'
 import { AttachmentImage, ImageFiles, type ImageUpload } from './images'
 import { editorLinks, type LinkRef } from './internalLinks'
 import { InternalLink, LinkOrChip } from './internalLinkNode'
@@ -171,7 +171,7 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
         editor = new Editor({
             element,
             extensions: [
-                StarterKit.configure({
+                TextKit.configure({
                     // Markdown has no underline: it would not survive a save.
                     underline: false,
                     link: false,

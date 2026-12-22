@@ -594,3 +594,52 @@ describe('Markdown the editor cannot edit (LFW-93)', () => {
         expect(tableCells('| a | b \\| c |\n| - | - |\n| 1 | |')).toEqual([['a', 'b | c'], ['1', '']])
     })
 })
+
+describe('plain text that starts like a block (LFW-66)', () => {
+    const paragraph = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] })
+
+    async function saved(content: object[]) {
+        const onChange = vi.fn()
+        const editor = await mount('', { onChange })
+        editor.commands.setContent({ type: 'doc', content }, { emitUpdate: true })
+        return { markdown: onChange.mock.lastCall![0] as string, editor }
+    }
+
+    it.each([
+        ['# Big heading', '\\# Big heading'],
+        ['###### Small heading', '\\###### Small heading'],
+        ['- first item', '\\- first item'],
+        ['+ first item', '\\+ first item'],
+        ['1. not meant as a list', '1\\. not meant as a list'],
+        ['12) not meant as a list', '12\\) not meant as a list'],
+        ['  - indented', '  \\- indented'],
+        ['#', '\\#'],
+        ['-', '\\-'],
+        ['---', '\\---'],
+    ])('saves the paragraph "%s" escaped, and it is still a paragraph after a reload', async (text, expected) => {
+        const { markdown, editor } = await saved([paragraph(text), paragraph('after')])
+        expect(markdown).toBe(`${expected}\n\nafter`)
+        editor.commands.setContent(markdown, { contentType: 'markdown' })
+        expect(editor.getJSON().content).toMatchObject([paragraph(text), paragraph('after')])
+        expect(editor.getMarkdown()).toBe(`${expected}\n\nafter`)
+    })
+
+    it.each(['- item', '# title', '2. two', '---', '==='])('keeps "%s" after a line break in its paragraph', async (text) => {
+        const lines = [{ type: 'text', text: 'first' }, { type: 'hardBreak' }, { type: 'text', text }]
+        const { markdown, editor } = await saved([{ type: 'paragraph', content: lines }])
+        editor.commands.setContent(markdown, { contentType: 'markdown' })
+        expect(editor.getJSON().content).toMatchObject([{ type: 'paragraph', content: lines }])
+    })
+
+    it('keeps it inside a list item', async () => {
+        const list = { type: 'bulletList', content: [{ type: 'listItem', content: [paragraph('# not a heading')] }] }
+        const { markdown, editor } = await saved([list])
+        expect(markdown).toBe('- \\# not a heading')
+        editor.commands.setContent(markdown, { contentType: 'markdown' })
+        expect(editor.getJSON().content![0]).toMatchObject(list)
+    })
+
+    it.each(['#hashtag', '-5 degrees', '1.5 hours', '-- so be it', 'a - b # c 1. d', '= x'])('leaves "%s" as it is', async (text) => {
+        expect((await saved([paragraph(text)])).markdown).toBe(text)
+    })
+})
