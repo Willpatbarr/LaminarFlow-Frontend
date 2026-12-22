@@ -15,6 +15,7 @@ import {
     discard,
     isTempId,
     resolveId,
+    sync,
     updateComment,
     withToken,
     type Comment,
@@ -188,7 +189,8 @@ function CommentItem(props: CommentItemProps) {
         if (!found || found.state === 'failed') return null
         if (found.state === 'unauthorized') return 'Not synced: sign in again'
         if (found.kind === 'archive') return 'Deleting…'
-        return found.attempts > 0 ? 'Saved on this device. Not synced yet' : 'Sending…'
+        // Offline the engine sends nothing, so `attempts` stays 0 until the browser is back.
+        return sync.connection === 'offline' || found.attempts > 0 ? 'Saved on this device. Not synced yet' : 'Sending…'
     }
     const person = () => (props.mine ? 'You' : props.comment.author_id === null ? 'Deleted account' : (memberName(props.comment.author_id) ?? 'Someone else'))
     // "You (via token CI agent)" for a comment an agent posted with a token (LFW-109).
