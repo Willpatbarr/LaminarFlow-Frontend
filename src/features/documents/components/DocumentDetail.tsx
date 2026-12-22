@@ -206,13 +206,16 @@ function DocumentEditor(props: DocumentEditorProps) {
 
     // Typed in any aspect field and not yet saved.
     const [fieldDrafts, setFieldDrafts] = createSignal(0)
+    // Kept here and not being sent: tried without an answer, or offline, where
+    // the engine sends nothing (so `attempts` stays 0) until the browser is back.
+    const waiting = () => sync.connection === 'offline' || (head()?.attempts ?? 0) > 0
     const status = () => {
         if (title.dirty() || content.dirty() || fieldDrafts() > 0) return 'Saving…'
         switch (documentSyncState(id())) {
             case 'synced':
                 return 'Saved'
             case 'pending':
-                return head() && head()!.attempts > 0
+                return waiting()
                     ? 'Saved on this device. Not synced yet: will retry'
                     : 'Saving…'
             case 'unauthorized':
@@ -230,7 +233,7 @@ function DocumentEditor(props: DocumentEditorProps) {
             case 'synced':
                 return 'saved'
             case 'pending':
-                return head() && head()!.attempts > 0 ? 'trouble' : 'saving'
+                return waiting() ? 'trouble' : 'saving'
             default:
                 return 'trouble'
         }
