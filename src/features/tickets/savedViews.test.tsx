@@ -151,6 +151,21 @@ describe('a changed view', () => {
         expect(screen.queryByText(/has changed/)).not.toBeInTheDocument()
     })
 
+    it('Revert on the project’s own page stays on that page (LFW-61)', async () => {
+        const history = await open('/projects/p-1?group=status&view=sv-team', [TEAMS])
+        const user = userEvent.setup()
+
+        await user.click(await screen.findByRole('button', { name: 'Revert' }))
+
+        await screen.findByRole('region', { name: 'No epic' })
+        const [path, query] = history.get().split('?')
+        expect(path).toBe('/projects/p-1')
+        const params = new URLSearchParams(query)
+        expect(params.get('view')).toBe('sv-team')
+        expect(params.get('group')).toBe('epic')
+        expect(screen.queryByText(/has changed/)).not.toBeInTheDocument()
+    })
+
     it('Save changes re-saves the setup to the same view', async () => {
         let body: unknown
         await open('/views/sv-mine', [MINE], {

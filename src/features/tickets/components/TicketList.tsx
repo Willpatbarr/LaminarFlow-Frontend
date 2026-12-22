@@ -21,6 +21,7 @@ import {
     sync,
     ticketSyncState,
     type Project,
+    type SavedView,
     type Status,
 } from '@/sync'
 
@@ -37,7 +38,7 @@ import { matches, sortTickets, type Lookups } from '../listView/evaluate'
 import { freezeOrder, type Placed } from '../listView/freezeOrder'
 import { buildGroups } from '../listView/group'
 import { serverMatches } from '../listView/serverRun'
-import { VIEW_PARAM, viewUrl } from '../savedViews/savedView'
+import { configOf, VIEW_PARAM, viewUrl } from '../savedViews/savedView'
 import { hueFor, isStarted } from '../statusLook'
 import { tickets as ticketCount } from '@/features/syncstatus/components/plural'
 import { useScope, useShortcut } from '@/features/shortcuts/registry'
@@ -203,7 +204,7 @@ function ProjectTickets(props: ProjectTicketsProps) {
         (project() ?? (projects().length === 1 ? projects()[0] : undefined))?.name ??
         sync.teams.find((team) => team.id === teamId())?.name ??
         'any team'
-    // The side panel: `/tickets?ticket=<id>`. Plain data in the address, so a reload or
+    // The side panel: `?ticket=<id>`. Plain data in the address, so a reload or
     // a shared link opens the same panel; the row's own href still goes to the
     // full page (open in a new tab, or with a modifier key).
     const openId = () => new URLSearchParams(location.search).get('ticket') || null
@@ -225,17 +226,21 @@ function ProjectTickets(props: ProjectTicketsProps) {
         if (team && !params.has('team')) params.set('team', team)
         if (projectParam && !params.has('project')) params.set('project', projectParam)
         const query = params.toString()
-        navigate(query ? `/tickets?${query}` : '/tickets', { replace })
+        // The page the list is on: /tickets, or a project's own page, whose path is what
+        // says which project a reload or a shared link shows (LFW-61).
+        navigate(query ? `${location.pathname}?${query}` : location.pathname, { replace })
     }
     // The picker on the toolbar: another project, a whole team, or All teams. On a project's
     // own page, another project is that project's page; anything wider is the ticket list.
+    // The list's view goes along either way; the open ticket does not.
     function choose(choice: ProjectChoice) {
+        const params = new URLSearchParams(location.search)
+        params.delete('ticket')
         if (props.heading === 'h2' && choice.project) {
-            navigate(`/projects/${encodeURIComponent(choice.project)}`)
+            const query = params.toString()
+            navigate(`/projects/${encodeURIComponent(choice.project)}${query ? `?${query}` : ''}`)
             return
         }
-        const params = new URLSearchParams(location.pathname === '/tickets' ? location.search : '')
-        params.delete('ticket')
         navigate(`/tickets${addressWithPick(params.toString(), { team: choice.team, project: choice.project })}`, { replace: location.pathname === '/tickets' })
     }
     function showTicket(id: string | null) {
@@ -258,6 +263,12 @@ function ProjectTickets(props: ProjectTicketsProps) {
         const params = new URLSearchParams(location.search)
         params.set(VIEW_PARAM, id)
         go(params, true)
+    }
+    // Back to what the view saved. On the page of the project it was saved from, only the
+    // query changes; anywhere else the view's own address says which team or project.
+    function revertTo(saved: SavedView) {
+        if (props.heading === 'h2' && saved.project_id === props.scope.project) writeView(configOf(saved), [])
+        else navigate(viewUrl(saved), { replace: true })
     }
     const setConfig = (config: ListViewConfig) =>
         writeView(config, config.group === view().config.group ? view().collapsed : [])
@@ -478,7 +489,7 @@ function ProjectTickets(props: ProjectTicketsProps) {
                 viewId={viewId()}
                 accountId={props.viewer.accountId}
                 onSaved={(saved) => belongTo(saved.id)}
-                onRevert={(saved) => navigate(viewUrl(saved), { replace: true })}
+                onRevert={revertTo}
                 onBeforeNew={thaw}
             />
 

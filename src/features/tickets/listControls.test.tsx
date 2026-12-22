@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { refresh } from '@/features/auth'
 import { createAppRouter } from '@/router'
 import { connectSyncToSession, wipeLocalData } from '@/sync'
-import { deferred, listRoutes, ME, page, ticket } from '@/sync/testing/harness'
+import { deferred, listRoutes, ME, page, PROJECT, ticket } from '@/sync/testing/harness'
 import { bodyOf, ok, stubFetch } from '@/testing/fetch'
 import { ALL_PERMISSIONS } from '@/testing/permissions'
 
@@ -120,6 +120,67 @@ describe('the view in the address', () => {
             expect.stringContaining('Refund'),
             expect.stringContaining('Pay by card'),
         ])
+    })
+})
+
+// LFW-61: the project is in the path, so it stays there whatever changes in the query.
+describe('the view in a project page’s address', () => {
+    const pathOf = (url: string) => url.split('?')[0]
+    const paramsOf = (url: string) => new URLSearchParams(url.split('?')[1])
+    const onProjectPage = async () => {
+        expect(await screen.findByRole('heading', { level: 1, name: 'Launch' })).toBeInTheDocument()
+        expect(screen.getByRole('navigation', { name: 'Project' })).toBeInTheDocument()
+        await vi.waitFor(() => expect(document.title).toBe('Launch · LaminarFlow'))
+    }
+
+    it('keeps the project when the filter, sort, group, columns and folding change', async () => {
+        const history = await open('/projects/p-1')
+        const user = userEvent.setup()
+        await screen.findByRole('region', { name: 'To Do' })
+
+        await user.click(screen.getByRole('button', { name: 'Filter' }))
+        await user.click(within(screen.getByRole('group', { name: 'Status' })).getByLabelText('To Do'))
+        await vi.waitFor(() => expect(paramsOf(history.get()).get('filter')).toContain('s-todo'))
+        expect(pathOf(history.get())).toBe('/projects/p-1')
+
+        await user.click(screen.getByRole('button', { name: /^Sort direction/ }))
+        await vi.waitFor(() => expect(paramsOf(history.get()).get('sort')).toBe('updated_at'))
+        await user.selectOptions(screen.getByLabelText('Group by'), 'Epic')
+        await user.click(screen.getByRole('button', { name: 'Columns' }))
+        await user.click(within(await screen.findByRole('dialog', { name: 'Columns' })).getByLabelText('Epic'))
+        await user.click(screen.getByRole('button', { name: /^Checkout,/ }))
+
+        const params = paramsOf(history.get())
+        expect(pathOf(history.get())).toBe('/projects/p-1')
+        expect([...params.keys()].toSorted()).toEqual(['collapsed', 'columns', 'filter', 'group', 'sort'])
+        await onProjectPage()
+    })
+
+    it('keeps the project when a ticket opens in the side panel and closes again', async () => {
+        const history = await open('/projects/p-1?sort=title')
+        const user = userEvent.setup()
+        await screen.findByRole('region', { name: 'To Do' })
+
+        await user.click(screen.getByRole('link', { name: /Pay by card/ }))
+        const panel = await screen.findByRole('complementary', { name: 'Ticket' })
+        expect(history.get()).toBe('/projects/p-1?sort=title&ticket=t-1')
+        await onProjectPage()
+
+        await user.click(within(panel).getByRole('button', { name: 'Close' }))
+        await vi.waitFor(() => expect(history.get()).toBe('/projects/p-1?sort=title'))
+    })
+
+    it('goes to the other project’s page with the same view when another is picked', async () => {
+        const history = await open('/projects/p-1?sort=title&ticket=t-1', {
+            'POST /api/v1/projects/list': () => page([PROJECT, { ...PROJECT, id: 'p-2', name: 'Ops', key: 'OPS' }]),
+        })
+        const user = userEvent.setup()
+        await screen.findByRole('region', { name: 'To Do' })
+
+        await user.click(screen.getByRole('button', { name: /^Project/ }))
+        await user.click(within(await screen.findByRole('dialog', { name: 'Project' })).getByRole('button', { name: 'Ops' }))
+
+        await vi.waitFor(() => expect(history.get()).toBe('/projects/p-2?sort=title'))
     })
 })
 
