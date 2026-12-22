@@ -200,6 +200,9 @@ export type SyncEngine = {
      *  nothing queues nothing. */
     updateTicket(id: string, patch: Partial<TicketFields>, options?: UpdateOptions): Promise<boolean>
     archiveTicket(id: string): Promise<boolean>
+    /** The ticket as it was when it was archived here, every edit made before
+     *  that included. Null for one this run has not archived. */
+    archivedTicket(id: string): Ticket | null
     /** Undoes an archive. `ticket` is the row as it was before it was archived.
      *  If the archive has not reached the server it is simply withdrawn;
      *  otherwise an unarchive is queued and the row comes back at once.
@@ -372,6 +375,12 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
     // an unarchive is above it and clears it. A few bytes per archived row
     // for the length of the session.
     const buried = new Map<string, number>()
+
+    // What each row archived here held when it went: the local row at first, then
+    // the server's copy once the archive is answered (an edit ahead of it may have
+    // been merged with someone else's). An undo restores this, not the caller's
+    // copy, which can be older (LFW-92). Kept like `buried`.
+    const lastSeen = new Map<string, EntityRows[EntityName]>()
 
     let working: Promise<void> | null = null
     let again = false
@@ -669,6 +678,7 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
             if (!held) return false
             const entries = await tx.outbox.forEntity(id)
             if (entries.at(-1)?.kind === 'archive') return false
+            lastSeen.set(id, held)
             // What a deleted folder held moves up into its parent now, as the server will
             // make it: the tree on screen is right before the delete is even sent.
             if (entity === 'document_folder') await refileFolder(tx, id, (held as InFolder).parent_id ?? null)
@@ -704,7 +714,7 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
         const rules = rulesFor(entity)
         const id = snapshot.id
         const result = await db.write(async (tx) => {
-            const { rows } = tables(tx, entity)
+            const { rows, server: copies } = tables(tx, entity)
             const entries = await tx.outbox.forEntity(id)
             const last = entries.at(-1)
             if (last?.kind === 'archive' && last.id !== inFlight && (last.attempts === 0 || last.state !== 'pending')) {
@@ -717,6 +727,8 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
             }
             const visible = await rows.get(id)
             if (last?.kind !== 'archive' && visible) return null // not archived
+            // With the archive on the wire the server's copy is still here.
+            const row = ((await copies.get(id)) ?? lastSeen.get(id) ?? snapshot) as EntityRows[N]
             if (!visible && entries.length === 0 && isTempId(id)) {
                 // Archiving withdrew the create, so it exists nowhere:
                 // make it again, as the user had it.
@@ -725,7 +737,7 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
                     kind: 'create',
                     entity,
                     entity_id: fresh,
-                    payload: rules.copyOf(snapshot),
+                    payload: rules.copyOf(row),
                     idempotency_key: newKey(),
                     base_version: null,
                     ...blank(),
@@ -737,10 +749,10 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
                 kind: 'unarchive',
                 entity,
                 entity_id: id,
-                payload: { ...snapshot },
+                payload: { ...row },
                 // Behind another entry the answer to that one fills it in. Alone,
                 // it is at the version its archive made.
-                base_version: last ? null : (buried.get(id) ?? snapshot.version + 1),
+                base_version: last ? null : (buried.get(id) ?? row.version + 1),
                 ...blank(),
             } as never)
             await rebuild(tx, entity, id)
@@ -790,8 +802,13 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
     // The server has archived this row, at `version` when that is known.
     // Normally nothing is queued behind an archive and the row is simply
     // forgotten. An unarchive queued behind it (an undo made while the archive
-    // was on the wire) is kept, and now names the archived version.
-    async function archived(tx: SyncTx, entry: OutboxEntry, version: number | null) {
+    // was on the wire) is kept, and now names the archived version. `current` is
+    // the archived row, when the server sent it.
+    async function archived(tx: SyncTx, entry: OutboxEntry, version: number | null, current?: EntityRows[EntityName]) {
+        const { carry } = rulesFor(entry.entity)
+        const copy = await tables(tx, entry.entity).server.get(entry.entity_id)
+        const row = current && copy && carry ? carry(current, copy) : (current ?? copy)
+        if (row) lastSeen.set(entry.entity_id, row)
         const behind = (await tx.outbox.forEntity(entry.entity_id)).filter((queued) => queued.id !== entry.id)
         if (behind.length === 0) {
             await forget(tx, entry.entity, entry.entity_id)
@@ -800,7 +817,9 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
         waits.delete(entry.id)
         await tx.outbox.delete(entry.id)
         await tables(tx, entry.entity).server.delete(entry.entity_id)
-        await tx.outbox.put({ ...behind[0], base_version: version })
+        const next = { ...behind[0], base_version: version } as OutboxEntry
+        if (row && next.kind === 'unarchive') next.payload = { ...row } as typeof next.payload
+        await tx.outbox.put(next)
         await rebuild(tx, entry.entity, entry.entity_id)
     }
 
@@ -937,7 +956,9 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
                     }
                     if (alreadyApplied(entry, outcome.conflict)) {
                         if (entry.kind === 'archive') {
-                            await archived(tx, entry, outcome.conflict.current.version)
+                            const { current } = outcome.conflict
+                            buried.set(entry.entity_id, Math.max(current.version, buried.get(entry.entity_id) ?? 0))
+                            await archived(tx, entry, current.version, current)
                             return {}
                         }
                         return adopt(tx, entry, outcome.conflict.current)
@@ -1950,6 +1971,7 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
         createTicket: (ticket) => create('ticket', ticket),
         updateTicket: (id, patch, options) => update('ticket', id, patch, options),
         archiveTicket: (id) => archive('ticket', id),
+        archivedTicket: (id) => (lastSeen.get(live(id)) as Ticket | undefined) ?? null,
         unarchiveTicket: (ticket) => unarchive('ticket', ticket),
         createLabel: (label) => create('label', label),
         updateLabel: (id, patch) => update('label', id, patch),
