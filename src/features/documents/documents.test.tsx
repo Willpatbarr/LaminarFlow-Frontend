@@ -92,6 +92,32 @@ describe('the document page', () => {
         expect(puts[0].body).toMatchObject({ body: { content: 'Hello world', other: 'kept' } })
     })
 
+    it('says offline text is saved on this device, and Saved once back online (LFW-67)', async () => {
+        const puts = await openDocument({ content: '' })
+        const text = await editor()
+        await waitFor(() => expect(sync.hydrated).toBe(true))
+        const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+        try {
+            window.dispatchEvent(new Event('offline'))
+            const user = userEvent.setup()
+            await user.click(text)
+            await user.keyboard('Hello world')
+
+            const line = 'Saved on this device. Not synced yet: will retry'
+            expect(await screen.findByText(line, undefined, { timeout: 3000 })).toBeInTheDocument()
+            expect(screen.queryByText('Saving…')).not.toBeInTheDocument()
+            expect(sync.outbox).toHaveLength(1)
+            expect(puts).toHaveLength(0)
+
+            online.mockReturnValue(true)
+            window.dispatchEvent(new Event('online'))
+            expect(await screen.findByText('Saved')).toBeInTheDocument()
+            expect(puts).toHaveLength(1)
+        } finally {
+            online.mockRestore()
+        }
+    })
+
     it('says plainly when there is no such document', async () => {
         await openDocument({ content: '' })
         cleanup()
