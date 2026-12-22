@@ -1,6 +1,6 @@
 import { render, screen } from '@solidjs/testing-library'
 import { For } from 'solid-js'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 
 import { logout, refresh, session } from '@/features/auth'
 import { ok, problem, stubFetch } from '@/testing/fetch'
@@ -311,5 +311,52 @@ describe('data is per account', () => {
             disconnect()
             await wipeLocalData()
         }
+    })
+})
+
+// Two tabs of one browser: two copies of the store module over one database.
+describe('two tabs on the same database (LFW-86)', () => {
+    async function openTwoTabs() {
+        const dbName = freshName()
+        const net = manualConnectivity()
+        const options = { dbName, connectivity: net.connectivity }
+        stubFetch(listRoutes([ticket()]))
+        await startSync(ME, options)
+        await settled(() => expect(sync.hydrated).toBe(true))
+        vi.resetModules()
+        const other = await import('./store')
+        onTestFinished(() => other.stopSync())
+        await other.startSync(ME, options)
+        await settled(() => expect(other.sync.hydrated).toBe(true))
+        return { other, net }
+    }
+
+    it('shows an edit queued offline in the other tab, so the next edit is made on top of it', async () => {
+        const { other, net } = await openTwoTabs()
+        net.goOffline()
+
+        await other.updateTicket('t-1', { title: 'Write the outbox X2' })
+
+        await settled(() => expect(ticketById('t-1')?.title).toBe('Write the outbox X2'))
+        expect(ticketSyncState('t-1')).toBe('pending')
+
+        await updateTicket('t-1', { title: `${ticketById('t-1')!.title} X1` })
+
+        await settled(() => expect(other.ticketById('t-1')?.title).toBe('Write the outbox X2 X1'))
+        expect(sync.outbox).toMatchObject([{ entity_id: 't-1', payload: { title: 'Write the outbox X2 X1' } }])
+    })
+
+    it('follows a ticket made in the other tab from its temporary id to its real one', async () => {
+        const { other, net } = await openTwoTabs()
+        net.goOffline()
+        const created = await other.createTicket({ project_id: 'p-1', title: 'Offline idea', description: '', status_id: null, assignee_id: null })
+        await settled(() => expect(ticketById(created.id)?.title).toBe('Offline idea'))
+
+        const made = ticket({ id: 't-9', title: 'Offline idea' })
+        stubFetch({ ...listRoutes([ticket(), made]), 'POST /api/v1/tickets': () => ok(made) })
+        net.goOnline()
+
+        await settled(() => expect(sync.outbox).toEqual([]))
+        expect(ticketById(created.id)?.id).toBe('t-9')
     })
 })
