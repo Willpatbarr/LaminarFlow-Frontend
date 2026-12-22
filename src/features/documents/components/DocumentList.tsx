@@ -75,6 +75,7 @@ export function DocumentList(props: DocumentListProps) {
     const [creating, setCreating] = createSignal(false)
     const [dialog, setDialog] = createSignal<FolderDialog | null>(null)
     const [aspectNames, setAspectNames] = createSignal<Record<string, string>>({})
+    const [aspectTeams, setAspectTeams] = createSignal<Record<string, string>>({})
     const busy = () => props.loading || isLoading()
 
     // Aspect type names are not synced; ask for each team's once the teams are known.
@@ -87,6 +88,10 @@ export function DocumentList(props: DocumentListProps) {
                     .then((result) => {
                         const items = result.data?.items ?? []
                         if (items.length === 0) return
+                        setAspectTeams((teams) => ({
+                            ...teams,
+                            ...Object.fromEntries(items.map((item) => [item.id, item.team_id])),
+                        }))
                         setAspectNames((names) => ({
                             ...names,
                             ...Object.fromEntries(items.map((item) => [item.id, item.name])),
@@ -121,8 +126,15 @@ export function DocumentList(props: DocumentListProps) {
             .toSorted((a, b) => b.updated_at.localeCompare(a.updated_at)),
     )
 
+    // The team a new document would belong to: the project's, else the one in view.
+    // ALL_TEAMS when nothing says yet, and then every team's types are on offer.
+    const newTeam = () =>
+        props.projectId === undefined
+            ? (scope().team ?? ALL_TEAMS)
+            : sync.projects.find((candidate) => candidate.id === props.projectId)?.team_id
     const aspectTypes = createMemo(() =>
         Object.entries(aspectNames())
+            .filter(([id]) => newTeam() === ALL_TEAMS || aspectTeams()[id] === newTeam())
             .map(([value, label]) => ({ value, label }))
             .toSorted((a, b) => a.label.localeCompare(b.label)),
     )

@@ -162,6 +162,38 @@ describe('Popover', () => {
         expect(onOpenChange).not.toHaveBeenCalled()
     })
 
+    it('keeps its scroll place when it or the page scrolls, so the last entries can be reached (LFW-70)', async () => {
+        const user = userEvent.setup()
+        render(() => <Harness name="A" role="menu" />)
+        const trigger = screen.getByRole('button', { name: 'Open A' })
+        trigger.getBoundingClientRect = () => new DOMRect(0, 160, 40, 40)
+        await user.click(trigger)
+        const panel = screen.getByRole('menu', { name: 'A' })
+        // jsdom has no layout. Like a browser: 2000px of entries in a box as tall as its
+        // max-height, and measuring the box pulls scrollTop back to what that height allows.
+        const box = () => Math.min(2000, parseFloat(panel.style.maxHeight))
+        let at = 0
+        Object.defineProperty(panel, 'offsetHeight', {
+            get: () => {
+                at = Math.min(at, 2000 - box())
+                return box()
+            },
+        })
+        Object.defineProperty(panel, 'scrollTop', {
+            get: () => at,
+            set: (to: number) => {
+                at = Math.max(0, Math.min(to, 2000 - box()))
+            },
+        })
+        panel.scrollTop = 2000
+        const end = panel.scrollTop
+        expect(end).toBe(2000 - box())
+        panel.dispatchEvent(new Event('scroll'))
+        expect(panel.scrollTop).toBe(end)
+        document.dispatchEvent(new Event('scroll'))
+        expect(panel.scrollTop).toBe(end)
+    })
+
     describe('as a bottom sheet', () => {
         function Sheet() {
             return (
