@@ -1,7 +1,6 @@
 /* Document folders: the list's bars, nested. Tokens only. */
 .folder-tree {
-  display: grid;
-  gap: var(--s-8);
+  position: relative;
 }
 
 /* A folder is a bar like a document's, its name a button that opens it. */
@@ -50,10 +49,16 @@
   background-image: linear-gradient(var(--row-hover), var(--row-hover));
 }
 
+/* Laid over what is above the tree, never in its flow: a row that moved when a drag
+ * started would not be where the person is aiming (LFW-96). */
 .folder-tree__top {
+  position: absolute;
+  inset-inline: 0;
+  bottom: calc(100% + var(--s-16));
   padding: var(--s-12);
   border: 1px dashed var(--border-strong);
   border-radius: var(--r-card);
+  background-color: var(--bg-base);
   color: var(--text-2);
   text-align: center;
 }
