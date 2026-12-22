@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { connectSyncToSession, sync, wipeLocalData } from '@/sync'
-import { doc, docBody, listRoutes } from '@/sync/testing/harness'
+import { doc, docBody, listRoutes, page, PROJECT, TEAM } from '@/sync/testing/harness'
 import { openApp, startAnonymous } from '@/testing/app'
 import { bodyOf, ok } from '@/testing/fetch'
 import { pickProject } from '@/testing/pickers'
@@ -327,5 +327,51 @@ describe('browsing documents (LAM-97)', () => {
         await screen.findByRole('link', { name: 'In project' })
         await userEvent.setup().click(screen.getByRole('button', { name: 'New document' }))
         await waitFor(() => expect(history.get()).toMatch(/^\/documents\/.+/))
+    })
+})
+
+describe('the New aspect menu (LFW-70)', () => {
+    const twoTeams = {
+        ...listRoutes(),
+        'POST /api/v1/teams/list': () => page([TEAM, { ...TEAM, id: 'team-2', name: 'Field' }]),
+        'POST /api/v1/projects/list': () => page([PROJECT, { ...PROJECT, id: 'p-2', team_id: 'team-2', name: 'Survey', key: 'SUR' }]),
+        'GET /api/v1/aspect-types': (request: Request) => {
+            const team = new URL(request.url).searchParams.get('team_id')
+            const type = (id: string, name: string) => ({ id, name, team_id: team, fields: [] })
+            return ok({ items: team === 'team-2' ? [type('at-2', 'Service'), type('at-3', 'Site')] : [type('at-1', 'Service')] })
+        },
+    }
+    const entries = async () => {
+        await userEvent.setup().click(await screen.findByRole('button', { name: 'New aspect: choose a type' }))
+        return (await screen.findAllByRole('menuitem')).map((item) => item.textContent?.trim())
+    }
+
+    it("lists only the project's team's types on a project's Documents tab, and makes one of them", async () => {
+        const made: Record<string, unknown>[] = []
+        await openApp('/projects/p-2/documents', {
+            ...twoTeams,
+            'POST /api/v1/documents': async (request) => {
+                const sent = await bodyOf(request)
+                made.push(sent)
+                return ok(docBody({ id: 'd-new', ...sent }), 201)
+            },
+        })
+        expect(await entries()).toEqual(['Service', 'Site'])
+        await userEvent.setup().click(screen.getByRole('menuitem', { name: 'Service' }))
+        await waitFor(() => expect(made).toHaveLength(1))
+        expect(made[0]).toMatchObject({ project_id: 'p-2', aspect_type_id: 'at-2' })
+    })
+
+    it('lists only the types of the team in view on /documents, by project or by team', async () => {
+        await openApp('/documents?project=p-2', twoTeams)
+        expect(await entries()).toEqual(['Service', 'Site'])
+        cleanup()
+        await openApp('/documents?team=team-1', twoTeams)
+        expect(await entries()).toEqual(['Service'])
+    })
+
+    it('with All teams in view, lists every team\'s types', async () => {
+        await openApp('/documents?team=all', twoTeams)
+        expect(await entries()).toEqual(['Service', 'Service', 'Site'])
     })
 })

@@ -115,6 +115,8 @@ export function Popover(props: PopoverProps) {
         if (!rect) return
         const vw = document.documentElement.clientWidth
         const vh = window.innerHeight
+        // Measuring makes the panel taller for a moment, which pulls a scrolled one back.
+        const scrolled = panel.scrollTop
         // Measure at natural size, capped to the viewport so it can always fit.
         panel.style.maxHeight = `${vh - 2 * MARGIN}px`
         const width = panel.offsetWidth
@@ -129,6 +131,7 @@ export function Popover(props: PopoverProps) {
         panel.style.maxHeight = `${Math.max(space, 120)}px`
         panel.style.top = `${Math.max(MARGIN, top)}px`
         panel.style.left = `${left}px`
+        panel.scrollTop = scrolled
         panel.dataset.placement = flip ? 'top' : 'bottom'
     }
 
@@ -164,7 +167,11 @@ export function Popover(props: PopoverProps) {
             event.preventDefault()
             close()
         }
-        const onMove = () => place()
+        const onMove = (event: Event) => {
+            // The panel's own scrolling does not move its anchor.
+            if (event.target instanceof Node && panel?.contains(event.target)) return
+            place()
+        }
         document.addEventListener('pointerdown', onPointerDown, true)
         document.addEventListener('keydown', onKey)
         window.addEventListener('resize', onMove)

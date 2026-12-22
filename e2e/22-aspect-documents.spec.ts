@@ -135,3 +135,25 @@ test('create a document directly as an aspect', async ({ page, context, baseURL 
     await page.reload()
     await expect(page.getByRole('textbox', { name: 'Notes' })).toContainText('Typed straight in')
 })
+
+// LFW-70: placing the menu again while it scrolled pulled it back from its end.
+test('the last entry of a long New aspect menu can be scrolled into view and clicked', async ({ page, context, baseURL }) => {
+    const account = await newAccount('aspect-docs-4')
+    const world = await projectOf(account)
+    for (let n = 10; n < 50; n++) {
+        await account.api.POST('/api/v1/aspect-types', { body: { team_id: world.teamId, name: `zz Type ${n}` } })
+    }
+    await signedInAs(context, account, baseURL!)
+
+    await page.goto(`/projects/${world.projectId}/documents`)
+    await page.getByRole('button', { name: 'New aspect: choose a type' }).click()
+    const menu = page.getByRole('menu', { name: 'New aspect' })
+    await menu.hover()
+    await page.mouse.wheel(0, 5000)
+    const last = menu.getByRole('menuitem').last()
+    await expect(last).toHaveText('zz Type 49')
+    await expect(last).toBeInViewport({ ratio: 1 })
+    const box = (await last.boundingBox())!
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height - 2)
+    await expect(page).toHaveURL(UUID)
+})
