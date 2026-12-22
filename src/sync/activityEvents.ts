@@ -10,8 +10,8 @@ import type { ViaToken } from './viaToken'
 │      onActivityEvent(fn) → off        hear every entry announced anywhere
 │      publishActivityFrame(frame)      for the socket: reads a frame, tells the listeners
 */
-// Activity is read-only history, not a row: it never goes through the engine or
-// the local database. The screens that show a history listen here and put the
+// Activity is read-only history, not a row: it is never stored in the local
+// database (the engine only reads a ticket's sprint changes off it, LFW-75). The screens that show a history listen here and put the
 // entry at the top of what they hold (skipping one they already have).
 
 // `via_token` (LFW-109) is optional here: a frame from a server older than it has none,
