@@ -136,6 +136,20 @@
   flex-shrink: 0;
 }
 
+/* A long team or project name is cut on one line, so it stays inside its row;
+ * the tooltip has it in full (LFW-58). */
+.side-nav__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The wrapper of a disabled create action is as wide as its text; not wider than the list. */
+.side-nav__list .tooltip {
+  max-width: 100%;
+}
+
 /* Pushed to the foot of the rail so it is never next to the links it could be
  * mis-clicked from. */
 .side-nav__foot {
@@ -157,6 +171,7 @@
   padding: 0 var(--s-8);
   color: var(--text-2);
   font-weight: 600;
+  overflow-wrap: anywhere;
 }
 
 .side-nav__subheading {
@@ -378,6 +393,7 @@
 .side-nav__tip {
   position: fixed;
   z-index: 20;
+  width: max-content;
   max-width: 260px;
   padding: 5px var(--s-8);
   border: 1px solid var(--border);
@@ -387,7 +403,7 @@
   box-shadow: 0 4px 12px rgb(0 0 0 / 0.3);
   pointer-events: none;
   transform: translateY(-50%);
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 /* A keyboard-shortcuts button is no use without a keyboard (LAM-223): it hides on

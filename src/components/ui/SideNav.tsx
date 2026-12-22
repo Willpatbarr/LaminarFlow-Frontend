@@ -189,7 +189,11 @@ export function SideNav(props: SideNavProps) {
     }
     let aside: HTMLElement | undefined
     let toggleButton: HTMLButtonElement | undefined
-    const dismiss = () => setDismissed(true)
+    const dismiss = () => {
+        setDismissed(true)
+        // It was placed beside the expanded sidebar.
+        hideTip()
+    }
 
     // Going anywhere (a shortcut, the back button, a link) shuts the overlay.
     // Focus stays where it is: the control it was on is still in the rail.
@@ -231,14 +235,16 @@ export function SideNav(props: SideNavProps) {
 
     // The rail's tooltips (LAM-218): hover or focus on anything marked
     // `data-tip` shows its text beside it, fixed to the viewport so the
-    // rail's own scrolling does not clip it. Escape hides it again.
+    // rail's own scrolling does not clip it. Escape hides it again. Expanded, a
+    // row whose name is cut with an ellipsis shows the whole name the same way
+    // (LFW-58); the phone drawer has no room beside it, so its rows grow instead.
     const [tip, setTip] = createSignal<{ text: string; top: number; left: number } | undefined>()
     const showTip = (event: Event) => {
-        if (!collapsed()) return setTip(undefined)
-        const holder = (event.target as Element | null)?.closest<HTMLElement>('[data-tip]')
-        if (!holder?.dataset.tip) return setTip(undefined)
+        const holder = (event.target as Element | null)?.closest<HTMLElement>(collapsed() ? '[data-tip]' : '.side-nav__link')
+        const text = collapsed() ? holder?.dataset.tip : phone() ? undefined : cutName(holder)
+        if (!holder || !text) return setTip(undefined)
         const box = holder.getBoundingClientRect()
-        setTip({ text: holder.dataset.tip, top: box.top + box.height / 2, left: box.right + 8 })
+        setTip({ text, top: box.top + box.height / 2, left: box.right + 8 })
     }
     const hideTip = () => setTip(undefined)
     createEffect(
@@ -531,6 +537,13 @@ export function SideNav(props: SideNavProps) {
             </Show>
         </aside>
     )
+}
+
+/** The full name of a row whose label does not fit, or undefined when it can be read as it is. */
+function cutName(row: HTMLElement | null | undefined): string | undefined {
+    const label = row?.querySelector('.side-nav__label')
+    if (!label || label.scrollWidth <= label.clientWidth) return undefined
+    return row?.getAttribute('aria-label') ?? undefined
 }
 
 type CreateItem = NonNullable<SideNavProps['create']>[number]

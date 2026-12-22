@@ -215,6 +215,19 @@
   display: none;
 }
 
+/* A phone has no hover and no room beside the drawer for a tooltip, so a long
+ * name is not cut here: its row grows to show all of it (LFW-58). */
+.app-shell__drawer .side-nav__link {
+  height: auto;
+  min-height: var(--s-32);
+  padding-block: var(--s-4);
+}
+
+.app-shell__drawer .side-nav__label {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
 .app-shell__scrim {
   position: fixed;
   inset: var(--topbar-h) 0 0 0;
@@ -242,5 +255,9 @@
   .app-shell__menu {
     width: var(--touch-target);
     height: var(--touch-target);
+  }
+
+  .app-shell__drawer .side-nav__link {
+    min-height: var(--touch-target);
   }
 }
