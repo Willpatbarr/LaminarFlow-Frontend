@@ -595,6 +595,55 @@ describe('Markdown the editor cannot edit (LFW-93)', () => {
     })
 })
 
+describe('inline HTML, footnotes and line breaks (LFW-94)', () => {
+    const doc = 'Some <u>under</u> text.\n\n<div>block html</div>\n\nNote[^2] here.\n\n[^2]: Foot two.\n\nOne\\\ntwo.\n\nEnd line.'
+
+    it('keeps them byte for byte when someone types elsewhere', async () => {
+        const onChange = vi.fn()
+        const editor = await mount(doc, { onChange })
+        editor.chain().focus('end').insertContent(' edited').run()
+        expect(onChange).toHaveBeenLastCalledWith(`${doc} edited`)
+    })
+
+    it.each([
+        ['tags inside bold', '**a <u>b</u>** and **<u>c</u>** and *d*<sub>2</sub>'],
+        ['a tag with attributes', 'a <span class="x" title="1 * 2 &amp; [3]">b</span> c'],
+        ['an HTML link and an anchor', '<a href="https://x.test" target="_blank">x</a> and <a name="here"></a>'],
+        ['an inline image', 'a <img src="https://x.test/a_b_c.png"> b'],
+        ['an inline comment', 'a <!-- [note] --> b'],
+        ['a formatting tag that is never closed', 'the <b> tag, and </i> too'],
+        ['a tag inside a formatting tag', '<em>a <u>b</u></em> c'],
+        ['a tag in a heading, a list and a quote', '# a <kbd>K</kbd>\n\n- b <kbd>K</kbd>\n\n> c <kbd>K</kbd>'],
+        ['a <br> and long line breaks', 'a<br>b<br />c   \nd\\\ne'],
+        ['a footnote of one word, or an address', 'a[^1] b[^x-y]\n\n[^1]: Word\n\n[^x-y]: https://x.test/a_b'],
+        ['footnotes on consecutive lines', 'a[^1][^2]\n\n[^1]: One _x_.\n[^2]: Two.\n\nafter'],
+        ['a footnote of several paragraphs', 'a[^1]\n\n[^1]: One.\n    more\n\n    Second.\n\nafter'],
+        ['a footnote right under text', 'a[^1]\n[^1]: One.'],
+        ['an escaped footnote', 'a \\[^1\\] b'],
+        ['tags and footnotes in code', '`<u>a</u> [^1]`\n\n```\n<u>a</u>\n[^1]: x\n```'],
+    ])('keeps %s through a round trip', async (_name, markdown) => {
+        const editor = await mount(markdown)
+        expect(editor.getMarkdown().trimEnd()).toBe(markdown)
+    })
+
+    it('still draws the formatting tags the editor writes itself', async () => {
+        const editor = await mount('a <strong>b</strong> <em>c</em>')
+        expect(editor.getHTML()).toBe('<p>a <strong>b</strong> <em>c</em></p>')
+    })
+
+    it('still reads links that look like a tag or a footnote as links', async () => {
+        const editor = await mount('<https://x.test> [^1](https://y.test)')
+        expect([...editor.view.dom.querySelectorAll('a')].map((a) => a.textContent)).toEqual(['https://x.test', '^1'])
+    })
+
+    it('types plain text after a kept tag', async () => {
+        const editor = await mount('a <u>b</u>')
+        editor.chain().focus('end').insertContent('').run()
+        editor.view.dispatch(editor.state.tr.insertText('*'))
+        expect(editor.getMarkdown()).toBe('a <u>b</u>\\*')
+    })
+})
+
 describe('plain text that starts like a block (LFW-66)', () => {
     const paragraph = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] })
 

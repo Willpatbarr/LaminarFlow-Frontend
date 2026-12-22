@@ -1,10 +1,13 @@
+import type { JSONContent, MarkdownToken } from '@tiptap/core'
 import StarterKit from '@tiptap/starter-kit'
 
 /*
 ┌─ components/editor ─────────────────────────────
-│  plain text that looks like a heading or list stays text when saved (LFW-66)
+│  plain text that looks like a heading or list stays text when saved (LFW-66),
+│  and a line break is saved the way it was written (LFW-94)
 ├─ out ───────────────────────────────────────────
 │      TextKit            the StarterKit, with a paragraph that saves escaped
+│                         and a line break that keeps its form
 │      escapeBlockStarts  a paragraph's Markdown with its block markers escaped
 ├─ example ───────────────────────────────────────
 │      escapeBlockStarts('# not a heading')  →  '\\# not a heading'
@@ -40,14 +43,25 @@ export function escapeBlockStarts(markdown: string): string {
 
 export const TextKit = StarterKit.extend({
     addExtensions() {
-        return (this.parent?.() ?? []).map((extension) =>
-            extension.name === 'paragraph'
-                ? extension.extend({
-                      renderMarkdown(node, helpers, context) {
-                          return escapeBlockStarts(this.parent?.(node, helpers, context) ?? '')
-                      },
-                  })
-                : extension,
-        )
+        return (this.parent?.() ?? []).map((extension) => {
+            if (extension.name === 'paragraph') {
+                return extension.extend({
+                    renderMarkdown(node, helpers, context) {
+                        return escapeBlockStarts(this.parent?.(node, helpers, context) ?? '')
+                    },
+                })
+            }
+            // Two spaces, a backslash or `<br>`: all are drawn as the same break.
+            if (extension.name === 'hardBreak') {
+                return extension.extend({
+                    addAttributes() {
+                        return { markdown: { default: '  \n', rendered: false } }
+                    },
+                    parseMarkdown: (token: MarkdownToken) => ({ type: 'hardBreak', attrs: { markdown: token.raw || '  \n' } }),
+                    renderMarkdown: (node: JSONContent) => String(node.attrs?.markdown ?? '  \n'),
+                })
+            }
+            return extension
+        })
     },
 })

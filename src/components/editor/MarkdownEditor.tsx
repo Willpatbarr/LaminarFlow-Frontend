@@ -13,7 +13,7 @@ import { InternalLink, LinkOrChip } from './internalLinkNode'
 import { keyAction, LinkSuggest, matchTargets, type Session } from './linkSuggest'
 import { LinkSuggestList, optionId } from './LinkSuggestList'
 import { MarkdownPaste } from './markdownPaste'
-import { MarkdownHtml, MarkdownTable } from './rawMarkdown'
+import { MarkdownFootnote, MarkdownHtml, MarkdownSource, MarkdownTable } from './rawMarkdown'
 import './MarkdownEditor.css'
 
 /*
@@ -187,6 +187,9 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
                 // they were dropped on load and gone from the first save (LFW-93).
                 MarkdownTable,
                 MarkdownHtml,
+                // Footnotes and inline tags were saved escaped or without the tag (LFW-94).
+                MarkdownFootnote,
+                MarkdownSource,
                 InternalLink,
                 LinkSuggest.configure({
                     onSession: setSession,
