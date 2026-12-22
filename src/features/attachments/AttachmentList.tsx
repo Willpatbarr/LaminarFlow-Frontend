@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/Button'
 import { Modal } from '@/components/ui/Modal'
 import { loadMembers, memberName } from '@/features/members/members'
 import { RelativeTime } from '@/features/tickets/components/RelativeTime'
-import { isTempId, resolveId } from '@/sync'
+import { isTempId, onBackLive, resolveId } from '@/sync'
 
 import { deleteAttachment, humanSize, listAttachments, uploadAttachment, type Attachment, type AttachmentParent } from './api'
 import { oversizeMessage } from './limits'
@@ -18,10 +18,10 @@ import './attachments.css'
 │      AttachmentList   <AttachmentList parent={{ ticketId }} disabled />
 */
 // Files are not synced: this list is asked for from the server (on opening, when
-// the tab is shown again, after an upload or delete here or from an editor) and
-// an upload or delete is a request whose answer is shown. Nothing is queued, so
-// with no connection the section says so instead of pretending. Any member who
-// can see the page may delete any of its attachments (the server enforces it).
+// the tab is shown again or the connection returns, after an upload or delete here
+// or from an editor) and an upload or delete is a request whose answer is shown.
+// Nothing is queued, so with no connection the section says so instead of
+// pretending. Any member who can see the page may delete any of its attachments (the server enforces it).
 //
 // Files can be attached while the page's own row is still waiting to reach the
 // server: the upload waits for it (up to 15 seconds) and says so.
@@ -90,6 +90,8 @@ export function AttachmentList(props: Props) {
             onCleanup(() => document.removeEventListener('visibilitychange', shown))
         },
     )
+
+    onBackLive(() => void reload())
 
     // An image pasted into one of the page's editors.
     // (Not on mount: the effect above has just loaded the list, LAM-164.)
