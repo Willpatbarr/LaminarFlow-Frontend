@@ -189,6 +189,7 @@ export function SideNav(props: SideNavProps) {
     }
     let aside: HTMLElement | undefined
     let toggleButton: HTMLButtonElement | undefined
+    let backdrop: HTMLDivElement | undefined
     const dismiss = () => {
         setDismissed(true)
         // It was placed beside the expanded sidebar.
@@ -217,6 +218,9 @@ export function SideNav(props: SideNavProps) {
             if (!target || aside?.contains(target)) return
             // A menu the sidebar opened is portaled out of it, but it is part of it.
             if (target.closest('.popover-host, .popover')) return
+            // The backdrop shuts it on click: gone any sooner, the click of this
+            // same tap would land on the page under it (LFW-79).
+            if (target === backdrop) return
             dismiss()
         }
         const onKey = (event: KeyboardEvent) => {
@@ -259,194 +263,114 @@ export function SideNav(props: SideNavProps) {
         },
     )
     return (
-        <aside
-            ref={(el) => (aside = el)}
-            class={`side-nav${collapsed() ? ' side-nav--collapsed' : ''}`}
-            aria-busy={props.loading ? 'true' : undefined}
-            onPointerOver={showTip}
-            onFocusIn={showTip}
-            onPointerLeave={hideTip}
-            onFocusOut={hideTip}
-            onClick={(event) => {
-                // Following a link, or a button that opens a dialog, is going somewhere.
-                if (overlayOpen() && (event.target as Element).closest(GOES_SOMEWHERE)) dismiss()
-            }}
-        >
-            <Show
-                when={props.loading}
-                fallback={
-                    <>
-                        <div class="side-nav__profile">
-                            <Show
-                                when={props.menu}
-                                fallback={
-                                    <>
-                                        <span class="side-nav__monogram t-meta" aria-hidden="true">
-                                            {monogram(props.userName ?? '')}
-                                        </span>
-                                        <span class="side-nav__name t-cell">{props.userName}</span>
-                                    </>
-                                }
-                            >
-                                {(menu) => (
-                                    <Popover
-                                        label="Account menu"
-                                        role="menu"
-                                        align="start"
-                                        presentation="auto"
-                                        trigger={(trigger) => (
-                                            <button
-                                                type="button"
-                                                class="side-nav__account"
-                                                aria-label="Account menu"
-                                                data-tip={collapsed() ? 'Account menu' : undefined}
-                                                {...trigger}
-                                            >
-                                                <span class="side-nav__monogram t-meta" aria-hidden="true">
-                                                    {monogram(props.userName ?? '')}
-                                                </span>
-                                                <span class="side-nav__name t-cell">{props.userName}</span>
-                                            </button>
-                                        )}
-                                    >
-                                        <div class="row-menu">{menu()}</div>
-                                    </Popover>
-                                )}
-                            </Show>
-                            <button
-                                type="button"
-                                class="side-nav__collapse t-meta"
-                                aria-expanded={collapsed() ? 'false' : 'true'}
-                                aria-label={collapsed() ? 'Expand sidebar' : 'Collapse sidebar'}
-                                data-tip={collapsed() ? 'Expand sidebar' : undefined}
-                                ref={(el) => (toggleButton = el)}
-                                onClick={toggle}
-                            >
-                                <Icon name={collapsed() ? 'chevron-right-duo' : 'chevron-left-duo'} size={16} />
-                            </button>
-                        </div>
-                        <Show when={props.teams}>
-                            {(teams) => (
-                                <div
-                                    class="side-nav__teams"
-                                    data-tip={collapsed() ? `Team: ${teamName(teams())}` : undefined}
+        <>
+            <aside
+                ref={(el) => (aside = el)}
+                class={`side-nav${collapsed() ? ' side-nav--collapsed' : ''}`}
+                aria-busy={props.loading ? 'true' : undefined}
+                onPointerOver={showTip}
+                onFocusIn={showTip}
+                onPointerLeave={hideTip}
+                onFocusOut={hideTip}
+                onClick={(event) => {
+                    // Following a link, or a button that opens a dialog, is going somewhere.
+                    if (overlayOpen() && (event.target as Element).closest(GOES_SOMEWHERE)) dismiss()
+                }}
+            >
+                <Show
+                    when={props.loading}
+                    fallback={
+                        <>
+                            <div class="side-nav__profile">
+                                <Show
+                                    when={props.menu}
+                                    fallback={
+                                        <>
+                                            <span class="side-nav__monogram t-meta" aria-hidden="true">
+                                                {monogram(props.userName ?? '')}
+                                            </span>
+                                            <span class="side-nav__name t-cell">{props.userName}</span>
+                                        </>
+                                    }
                                 >
-                                    {/* Collapsed: the team's avatar is what shows, and the
-                                        real select sits invisibly on top of it, so it still
-                                        opens, still has its keyboard and its name. */}
-                                    <Show when={collapsed()}>
-                                        <span class="side-nav__team-avatar" aria-hidden="true">
-                                            <Avatar
-                                                initials={initialsOf(teamName(teams()))}
-                                                label={`Team: ${teamName(teams())}`}
-                                                size={32}
-                                            />
-                                        </span>
-                                    </Show>
-                                    <Select
-                                        label="Team"
-                                        icon={collapsed() ? undefined : 'team'}
-                                        value={teams().value}
-                                        options={teams().options}
-                                        onChange={teams().onChange}
-                                    />
-                                </div>
-                            )}
-                        </Show>
-                        <Show when={props.search}>
-                            {(search) => (
+                                    {(menu) => (
+                                        <Popover
+                                            label="Account menu"
+                                            role="menu"
+                                            align="start"
+                                            presentation="auto"
+                                            trigger={(trigger) => (
+                                                <button
+                                                    type="button"
+                                                    class="side-nav__account"
+                                                    aria-label="Account menu"
+                                                    data-tip={collapsed() ? 'Account menu' : undefined}
+                                                    {...trigger}
+                                                >
+                                                    <span class="side-nav__monogram t-meta" aria-hidden="true">
+                                                        {monogram(props.userName ?? '')}
+                                                    </span>
+                                                    <span class="side-nav__name t-cell">{props.userName}</span>
+                                                </button>
+                                            )}
+                                        >
+                                            <div class="row-menu">{menu()}</div>
+                                        </Popover>
+                                    )}
+                                </Show>
                                 <button
                                     type="button"
-                                    class="side-nav__link side-nav__search t-body"
-                                    aria-keyshortcuts={search().hint ? 'Control+K Meta+K' : undefined}
-                                    aria-label="Search"
-                                    data-tip={collapsed() ? 'Search' : undefined}
-                                    onClick={(event) => search().onClick(event.currentTarget)}
+                                    class="side-nav__collapse t-meta"
+                                    aria-expanded={collapsed() ? 'false' : 'true'}
+                                    aria-label={collapsed() ? 'Expand sidebar' : 'Collapse sidebar'}
+                                    data-tip={collapsed() ? 'Expand sidebar' : undefined}
+                                    ref={(el) => (toggleButton = el)}
+                                    onClick={toggle}
                                 >
-                                    <Icon class="side-nav__icon" name="search" />
-                                    <span class="side-nav__label">Search</span>
-                                    <Show when={search().hint}>
-                                        {(hint) => (
-                                            <kbd class="shortcut-hint side-nav__hint t-meta" aria-hidden="true">
-                                                {hint()}
-                                            </kbd>
-                                        )}
-                                    </Show>
+                                    <Icon name={collapsed() ? 'chevron-right-duo' : 'chevron-left-duo'} size={16} />
                                 </button>
-                            )}
-                        </Show>
-                        <nav aria-label="Main">
-                            <hr class="side-nav__divider" aria-hidden="true" />
-                            <ul class="side-nav__list">
-                                <For each={props.links}>
-                                    {(link) => <NavLink link={link} collapsed={collapsed()} />}
-                                </For>
-                            </ul>
-                            <Show when={props.projects !== undefined}>
-                                <hr class="side-nav__divider" aria-hidden="true" />
-                                <h2 class="side-nav__heading t-meta">Projects</h2>
-                                <GroupedLinks
-                                    links={props.projects ?? []}
-                                    icon="project"
-                                    empty="No projects yet"
-                                    collapsed={collapsed()}
-                                />
+                            </div>
+                            <Show when={props.teams}>
+                                {(teams) => (
+                                    <div
+                                        class="side-nav__teams"
+                                        data-tip={collapsed() ? `Team: ${teamName(teams())}` : undefined}
+                                    >
+                                        {/* Collapsed: the team's avatar is what shows, and the
+                                            real select sits invisibly on top of it, so it still
+                                            opens, still has its keyboard and its name. */}
+                                        <Show when={collapsed()}>
+                                            <span class="side-nav__team-avatar" aria-hidden="true">
+                                                <Avatar
+                                                    initials={initialsOf(teamName(teams()))}
+                                                    label={`Team: ${teamName(teams())}`}
+                                                    size={32}
+                                                />
+                                            </span>
+                                        </Show>
+                                        <Select
+                                            label="Team"
+                                            icon={collapsed() ? undefined : 'team'}
+                                            value={teams().value}
+                                            options={teams().options}
+                                            onChange={teams().onChange}
+                                        />
+                                    </div>
+                                )}
                             </Show>
-                            <Show when={props.create && props.create.length > 0}>
-                                <hr class="side-nav__divider" aria-hidden="true" />
-                                <h2 class="side-nav__heading t-meta">Create</h2>
-                                <ul class="side-nav__list" aria-label="Create">
-                                    {/* Keyed by label: the caller builds new items whenever anything it reads
-                                        changes, and a button replaced under the pointer loses the click. */}
-                                    <For each={props.create} keyed={(item) => item.label}>
-                                        {(item) => (
-                                            <li>
-                                                <Show when={item().disabledReason} fallback={<CreateButton item={item()} collapsed={collapsed()} />}>
-                                                    {(reason) => (
-                                                        <Tooltip text={reason()}>
-                                                            {(id) => (
-                                                                <CreateButton item={item()} collapsed={collapsed()} describedBy={id} />
-                                                            )}
-                                                        </Tooltip>
-                                                    )}
-                                                </Show>
-                                            </li>
-                                        )}
-                                    </For>
-                                </ul>
-                                <Show when={props.create?.find((item) => item.disabledReason)?.disabledReason}>
-                                    {(reason) => <p class="side-nav__empty t-meta">{reason()}</p>}
-                                </Show>
-                            </Show>
-                            <Show when={props.views !== undefined}>
-                                <hr class="side-nav__divider" aria-hidden="true" />
-                                <h2 class="side-nav__heading t-meta">Saved views</h2>
-                                <GroupedLinks
-                                    links={props.views ?? []}
-                                    icon="views"
-                                    empty="No saved views yet"
-                                    label="Saved views"
-                                    collapsed={collapsed()}
-                                />
-                            </Show>
-                        </nav>
-                        <div class="side-nav__foot">
-                            <hr class="side-nav__divider" aria-hidden="true" />
-                            {props.account}
-                            {props.status}
-                            <Show when={props.help}>
-                                {(help) => (
+                            <Show when={props.search}>
+                                {(search) => (
                                     <button
                                         type="button"
-                                        class="side-nav__link side-nav__help t-body"
-                                        aria-keyshortcuts={help().hint ? '?' : undefined}
-                                        aria-label="Keyboard shortcuts"
-                                        data-tip={collapsed() ? 'Keyboard shortcuts' : undefined}
-                                        onClick={() => help().onClick()}
+                                        class="side-nav__link side-nav__search t-body"
+                                        aria-keyshortcuts={search().hint ? 'Control+K Meta+K' : undefined}
+                                        aria-label="Search"
+                                        data-tip={collapsed() ? 'Search' : undefined}
+                                        onClick={(event) => search().onClick(event.currentTarget)}
                                     >
-                                        <Icon class="side-nav__icon" name="keyboard" />
-                                        <span class="side-nav__label">Keyboard shortcuts</span>
-                                        <Show when={help().hint}>
+                                        <Icon class="side-nav__icon" name="search" />
+                                        <span class="side-nav__label">Search</span>
+                                        <Show when={search().hint}>
                                             {(hint) => (
                                                 <kbd class="shortcut-hint side-nav__hint t-meta" aria-hidden="true">
                                                     {hint()}
@@ -456,86 +380,172 @@ export function SideNav(props: SideNavProps) {
                                     </button>
                                 )}
                             </Show>
-                            <Show when={props.settings}>
-                                {(settings) => (
-                                    <a
-                                        class="side-nav__link side-nav__settings t-body"
-                                        href={settings().href}
-                                        aria-keyshortcuts={settings().hint?.replace(' then ', ' ')}
-                                        aria-label="Settings"
-                                        data-tip={collapsed() ? 'Settings' : undefined}
-                                    >
-                                        <Icon class="side-nav__icon" name="settings" />
-                                        <span class="side-nav__label">Settings</span>
-                                        <Show when={settings().hint}>
-                                            {(hint) => (
-                                                <kbd class="shortcut-hint side-nav__hint t-meta" aria-hidden="true">
-                                                    {hint()}
-                                                </kbd>
+                            <nav aria-label="Main">
+                                <hr class="side-nav__divider" aria-hidden="true" />
+                                <ul class="side-nav__list">
+                                    <For each={props.links}>
+                                        {(link) => <NavLink link={link} collapsed={collapsed()} />}
+                                    </For>
+                                </ul>
+                                <Show when={props.projects !== undefined}>
+                                    <hr class="side-nav__divider" aria-hidden="true" />
+                                    <h2 class="side-nav__heading t-meta">Projects</h2>
+                                    <GroupedLinks
+                                        links={props.projects ?? []}
+                                        icon="project"
+                                        empty="No projects yet"
+                                        collapsed={collapsed()}
+                                    />
+                                </Show>
+                                <Show when={props.create && props.create.length > 0}>
+                                    <hr class="side-nav__divider" aria-hidden="true" />
+                                    <h2 class="side-nav__heading t-meta">Create</h2>
+                                    <ul class="side-nav__list" aria-label="Create">
+                                        {/* Keyed by label: the caller builds new items whenever anything it reads
+                                            changes, and a button replaced under the pointer loses the click. */}
+                                        <For each={props.create} keyed={(item) => item.label}>
+                                            {(item) => (
+                                                <li>
+                                                    <Show when={item().disabledReason} fallback={<CreateButton item={item()} collapsed={collapsed()} />}>
+                                                        {(reason) => (
+                                                            <Tooltip text={reason()}>
+                                                                {(id) => (
+                                                                    <CreateButton item={item()} collapsed={collapsed()} describedBy={id} />
+                                                                )}
+                                                            </Tooltip>
+                                                        )}
+                                                    </Show>
+                                                </li>
                                             )}
-                                        </Show>
-                                    </a>
+                                        </For>
+                                    </ul>
+                                    <Show when={props.create?.find((item) => item.disabledReason)?.disabledReason}>
+                                        {(reason) => <p class="side-nav__empty t-meta">{reason()}</p>}
+                                    </Show>
+                                </Show>
+                                <Show when={props.views !== undefined}>
+                                    <hr class="side-nav__divider" aria-hidden="true" />
+                                    <h2 class="side-nav__heading t-meta">Saved views</h2>
+                                    <GroupedLinks
+                                        links={props.views ?? []}
+                                        icon="views"
+                                        empty="No saved views yet"
+                                        label="Saved views"
+                                        collapsed={collapsed()}
+                                    />
+                                </Show>
+                            </nav>
+                            <div class="side-nav__foot">
+                                <hr class="side-nav__divider" aria-hidden="true" />
+                                {props.account}
+                                {props.status}
+                                <Show when={props.help}>
+                                    {(help) => (
+                                        <button
+                                            type="button"
+                                            class="side-nav__link side-nav__help t-body"
+                                            aria-keyshortcuts={help().hint ? '?' : undefined}
+                                            aria-label="Keyboard shortcuts"
+                                            data-tip={collapsed() ? 'Keyboard shortcuts' : undefined}
+                                            onClick={() => help().onClick()}
+                                        >
+                                            <Icon class="side-nav__icon" name="keyboard" />
+                                            <span class="side-nav__label">Keyboard shortcuts</span>
+                                            <Show when={help().hint}>
+                                                {(hint) => (
+                                                    <kbd class="shortcut-hint side-nav__hint t-meta" aria-hidden="true">
+                                                        {hint()}
+                                                    </kbd>
+                                                )}
+                                            </Show>
+                                        </button>
+                                    )}
+                                </Show>
+                                <Show when={props.settings}>
+                                    {(settings) => (
+                                        <a
+                                            class="side-nav__link side-nav__settings t-body"
+                                            href={settings().href}
+                                            aria-keyshortcuts={settings().hint?.replace(' then ', ' ')}
+                                            aria-label="Settings"
+                                            data-tip={collapsed() ? 'Settings' : undefined}
+                                        >
+                                            <Icon class="side-nav__icon" name="settings" />
+                                            <span class="side-nav__label">Settings</span>
+                                            <Show when={settings().hint}>
+                                                {(hint) => (
+                                                    <kbd class="shortcut-hint side-nav__hint t-meta" aria-hidden="true">
+                                                        {hint()}
+                                                    </kbd>
+                                                )}
+                                            </Show>
+                                        </a>
+                                    )}
+                                </Show>
+                                <Show when={props.userName}>
+                                    <button
+                                        type="button"
+                                        class="side-nav__logout t-body"
+                                        aria-label="Log out"
+                                        data-tip={collapsed() ? 'Log out' : undefined}
+                                        onClick={props.onLogout}
+                                    >
+                                        <Icon class="side-nav__icon" name="logout" />
+                                        <span class="side-nav__label">Log out</span>
+                                    </button>
+                                </Show>
+                            </div>
+                        </>
+                    }
+                >
+                    {/* The one announcement. The main area has its own, and the two
+                        are different regions saying different things. */}
+                    <p class="visually-hidden" role="status">
+                        Loading navigation…
+                    </p>
+                    <div class="side-nav__profile" aria-hidden="true">
+                        <SkeletonCircle size="26px" />
+                        <SkeletonLine width="110px" height="12px" />
+                    </div>
+                    <nav aria-label="Main">
+                        <ul class="side-nav__list" aria-hidden="true">
+                            <For each={props.links}>
+                                {() => (
+                                    <li>
+                                        <div class="side-nav__link side-nav__link--loading">
+                                            <SkeletonCircle size="20px" />
+                                            <SkeletonLine width="64px" height="12px" />
+                                        </div>
+                                    </li>
                                 )}
-                            </Show>
-                            <Show when={props.userName}>
-                                <button
-                                    type="button"
-                                    class="side-nav__logout t-body"
-                                    aria-label="Log out"
-                                    data-tip={collapsed() ? 'Log out' : undefined}
-                                    onClick={props.onLogout}
-                                >
-                                    <Icon class="side-nav__icon" name="logout" />
-                                    <span class="side-nav__label">Log out</span>
-                                </button>
-                            </Show>
+                            </For>
+                        </ul>
+                    </nav>
+                    <div class="side-nav__foot" aria-hidden="true">
+                        <div class="side-nav__logout side-nav__link--loading">
+                            <SkeletonLine width="56px" height="12px" />
                         </div>
-                    </>
-                }
-            >
-                {/* The one announcement. The main area has its own, and the two
-                    are different regions saying different things. */}
-                <p class="visually-hidden" role="status">
-                    Loading navigation…
-                </p>
-                <div class="side-nav__profile" aria-hidden="true">
-                    <SkeletonCircle size="26px" />
-                    <SkeletonLine width="110px" height="12px" />
-                </div>
-                <nav aria-label="Main">
-                    <ul class="side-nav__list" aria-hidden="true">
-                        <For each={props.links}>
-                            {() => (
-                                <li>
-                                    <div class="side-nav__link side-nav__link--loading">
-                                        <SkeletonCircle size="20px" />
-                                        <SkeletonLine width="64px" height="12px" />
-                                    </div>
-                                </li>
-                            )}
-                        </For>
-                    </ul>
-                </nav>
-                <div class="side-nav__foot" aria-hidden="true">
-                    <div class="side-nav__logout side-nav__link--loading">
-                        <SkeletonLine width="56px" height="12px" />
                     </div>
-                </div>
+                </Show>
+                <Show when={tip()}>
+                    {(t) => (
+                        // The name is already on the control; this is for the eyes, so it is
+                        // hidden from screen readers rather than read out twice.
+                        <div
+                            class="side-nav__tip t-meta"
+                            aria-hidden="true"
+                            style={{ top: `${t().top}px`, left: `${t().left}px` }}
+                        >
+                            {t().text}
+                        </div>
+                    )}
+                </Show>
+            </aside>
+            {/* After the sidebar: AppShell lays out its first child as the rail. */}
+            <Show when={overlayOpen()}>
+                <div ref={(el) => (backdrop = el)} class="side-nav__backdrop" aria-hidden="true" onClick={dismiss} />
             </Show>
-            <Show when={tip()}>
-                {(t) => (
-                    // The name is already on the control; this is for the eyes, so it is
-                    // hidden from screen readers rather than read out twice.
-                    <div
-                        class="side-nav__tip t-meta"
-                        aria-hidden="true"
-                        style={{ top: `${t().top}px`, left: `${t().left}px` }}
-                    >
-                        {t().text}
-                    </div>
-                )}
-            </Show>
-        </aside>
+        </>
     )
 }
 

@@ -387,6 +387,15 @@
   }
 }
 
+/* Under the tablet overlay (z-index 7 in AppShell.css), over the page and its
+ * banners: the tap that shuts the overlay opens nothing (LFW-79). See-through,
+ * so the page looks as it did. */
+.side-nav__backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 6;
+}
+
 /* The rail's tooltip (LAM-218): beside the row it names, centred on it. Fixed, so
  * the rail's scrolling does not clip it; it ignores the pointer so it never
  * gets in the way of the next row. */

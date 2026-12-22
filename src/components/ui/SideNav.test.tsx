@@ -470,6 +470,20 @@ describe('SideNav tablet overlay (LAM-218)', () => {
         expect(container.querySelector('.side-nav--collapsed')).not.toBeNull()
     })
 
+    // LFW-79: a backdrop takes the first tap, so what is under it is not opened. It must
+    // last until the click: gone at pointerdown, the click would land on the page.
+    it('has a backdrop only while open, which stays for the whole tap and then shuts it', async () => {
+        const { container, user } = await open()
+        const backdrop = () => container.querySelector('.side-nav__backdrop')
+        expect(backdrop()).not.toBeNull()
+        await user.pointer({ keys: '[MouseLeft>]', target: backdrop()! })
+        expect(backdrop()).not.toBeNull()
+        await user.pointer({ keys: '[/MouseLeft]', target: backdrop()! })
+        expect(backdrop()).toBeNull()
+        expect(container.querySelector('.side-nav--collapsed')).not.toBeNull()
+        expect(localStorage.getItem('lf-side-nav-collapsed')).toBe('0')
+    })
+
     it('shuts on Escape and puts focus on the button that reopens it', async () => {
         const { container, user } = await open()
         screen.getByRole('link', { name: 'Tickets' }).focus()
