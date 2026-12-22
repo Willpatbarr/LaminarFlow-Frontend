@@ -2,8 +2,9 @@ import { screen, waitFor, within } from '@solidjs/testing-library'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { connectSyncToSession, createTicket, resolveId, wipeLocalData } from '@/sync'
+import { connectSyncToSession, createTicket, resolveId, sync, wipeLocalData } from '@/sync'
 import { publishLinkFrame } from '@/sync/linkEvents'
+import { FakeWebSocket } from '@/sync/testing/fakeSocket'
 import { doc, docBody, listRoutes, ticket } from '@/sync/testing/harness'
 import { openApp, startAnonymous } from '@/testing/app'
 import { bodyOf, ok, problem } from '@/testing/fetch'
@@ -172,6 +173,42 @@ describe('Documents on the ticket page', () => {
         publishLinkFrame({ type: 'ticket.document_linked', ticket_id: 'other', document_id: 'd-2' })
         publishLinkFrame({ type: 'ticket.document_linked', ticket_id: 't-1', document_id: 'd-2' })
         expect(await section.findByRole('link', { name: 'Runbook' })).toBeInTheDocument()
+    })
+
+    it('follows a linked document being archived and unarchived elsewhere (LFW-73)', async () => {
+        const { routes, state } = linkServer({ documents: [linkedDoc()] })
+        const read = vi.fn(routes['GET /api/v1/tickets/t-1'])
+        await openApp('/tickets/t-1', { ...routes, 'GET /api/v1/tickets/t-1': read })
+        const section = within(await screen.findByRole('region', { name: 'Documents' }))
+        await section.findByRole('link', { name: 'Design notes' })
+        await waitFor(() => expect(sync.connection).toBe('connecting'))
+        FakeWebSocket.last.hello()
+        await waitFor(() => expect(sync.connection).toBe('live'))
+        const changed = (type: string, id: string, version: number, archived_at: string | null) =>
+            FakeWebSocket.last.receive({
+                type,
+                document_id: id,
+                version,
+                actor_id: 'acc-other',
+                at: '2026-01-02T00:00:00Z',
+                document: docBody({ id, title: 'Design notes', version, archived_at }),
+            })
+
+        const archivedAt = '2026-01-02T00:00:00Z'
+        state.documents = [linkedDoc({ archived_at: archivedAt })]
+        changed('document.archived', 'd-1', 8, archivedAt)
+        expect(await section.findByText('Archived')).toBeInTheDocument()
+
+        state.documents = [linkedDoc()]
+        changed('document.unarchived', 'd-1', 9, null)
+        await waitFor(() => expect(section.queryByText('Archived')).not.toBeInTheDocument())
+        expect(section.getByRole('link', { name: 'Design notes' })).toBeInTheDocument()
+
+        // A document this ticket does not link is no reason to ask.
+        const asked = read.mock.calls.length
+        changed('document.archived', 'd-2', 8, archivedAt)
+        await waitFor(() => expect(sync.documents.some((d) => d.id === 'd-2')).toBe(false))
+        expect(read).toHaveBeenCalledTimes(asked)
     })
 })
 

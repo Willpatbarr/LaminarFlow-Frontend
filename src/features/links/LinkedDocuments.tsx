@@ -1,11 +1,11 @@
-import { createMemo, createSignal, For, Show } from 'solid-js'
+import { createMemo, createSignal, For, onSettled, Show } from 'solid-js'
 
 import { Button } from '@/components/ui/Button'
 import { Icon } from '@/components/ui/icons/Icon'
 import { Input } from '@/components/ui/Input'
 import { Modal } from '@/components/ui/Modal'
 import { CONTENT_KEY, TITLE_MAX } from '@/features/documents/content'
-import { createDocument, documentById, sync } from '@/sync'
+import { createDocument, documentById, onDocumentArchive, sync } from '@/sync'
 
 import { getTicketDocuments, linkDocument, unlinkDocument, type LinkedDocument } from './api'
 import { createLinkFeed } from './feed'
@@ -22,7 +22,8 @@ import './links.css'
 // Links the ticket to documents the local store already holds (a searchable
 // picker), or makes a new document - through the sync engine, so it works
 // offline - and links it. Unlinking asks nothing: it is undone by linking
-// again, and nothing is deleted. The list is the server's (`GET /tickets/{id}`).
+// again, and nothing is deleted. The list is the server's (`GET /tickets/{id}`),
+// asked for again when a document on it is archived or unarchived (LFW-73).
 
 type LinkedDocumentsProps = {
     /** From the URL; may be a temporary id. */
@@ -41,6 +42,12 @@ export function LinkedDocuments(props: LinkedDocumentsProps) {
         load: getTicketDocuments,
         concerns: (event, ownerId) => (event.ticketId === ownerId ? event.documentId : null),
     })
+    // Before the first answer there is no telling whether the document is on the list.
+    onSettled(() =>
+        onDocumentArchive((documentId) => {
+            if (!feed.loaded() || feed.items().some((item) => item.id === documentId)) void feed.reload()
+        }),
+    )
     const [picking, setPicking] = createSignal(false)
     const [making, setMaking] = createSignal(false)
     const [announcement, setAnnouncement] = createSignal('')
