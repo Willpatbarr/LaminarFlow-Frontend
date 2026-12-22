@@ -79,6 +79,14 @@ describe('anchorOfSelection', () => {
         }
     })
 
+    it.each(['# Big', '#', '1. One', '1'])('maps "%s" at the start of a paragraph that is saved escaped', async (words) => {
+        // The words twice: only the exact way can place them, not the fallback.
+        const { anchor, stored } = await quoted(`\\# Big 1\n\n1\\. One\n\nagain # Big 1. One`, words)
+        expect(stored).toBe('\\# Big 1\n\n1\\. One\n\nagain # Big 1. One')
+        expect(anchor.ok).toBe(true)
+        if (anchor.ok) expect(cpSlice(stored, anchor.start, anchor.end).replace('\\', '')).toBe(words)
+    })
+
     it('can select an emoji itself', async () => {
         const { anchor, stored } = await quoted('a 😀 b', '😀')
         expect(anchor.ok).toBe(true)
