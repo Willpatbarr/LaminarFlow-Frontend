@@ -1,6 +1,6 @@
 import type { components } from '@/api/schema'
 
-import { answer, isString, listAll, PAGE_SIZE, type Codec, type Outcome, type RemoteEvent } from '../http'
+import { answer, isString, listAll, listEach, PAGE_SIZE, type Codec, type Outcome, type RemoteEvent } from '../http'
 import type { Board, BoardColumn, BoardConflict, BoardFields } from '../types'
 import type { Entity } from './entity'
 
@@ -154,13 +154,11 @@ export const boardEntity: Entity<'board'> = {
             const projects = await listAll((cursor) =>
                 api.POST('/api/v1/projects/list', { body: { limit: PAGE_SIZE, cursor } }),
             )
-            const boards: Board[] = []
-            for (const project of projects) {
+            return listEach(projects, async (project) => {
                 // Always one page (`has_more` is false), so the loop reads it once.
                 const listed = await listAll(() => api.POST('/api/v1/boards/list', { body: { project_id: project.id } }))
-                boards.push(...listed.map(toBoard))
-            }
-            return boards
+                return listed.map(toBoard)
+            })
         },
 
         async send(api, entry, context): Promise<Step> {

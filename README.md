@@ -218,7 +218,10 @@ mine as a new ticket".
 and are not coordinated** - there is no lock or leader election, so both may send
 the same entry (the key makes that harmless for a create; an edit sent twice
 meets the server's version check). Hydration
-re-reads every list in full.
+re-reads every list in full; the lists that take one project are read for five
+projects at a time. Creates and edits are sent while the lists are on the wire
+(the rows they land on are not overwritten by the older list); archives and
+restores wait until it is applied.
 
 ### Live changes (the WebSocket)
 

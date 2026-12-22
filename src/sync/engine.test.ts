@@ -2842,3 +2842,135 @@ describe('move', () => {
         ])
     })
 })
+
+// LFW-95. In a big workspace the lists take a while; what the user does meanwhile must not wait for the last one.
+describe('while the lists are on the wire (LFW-95)', () => {
+    const EPIC = { id: 'e-1', project_id: 'p-1', name: 'Old', description: '', created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z' }
+
+    // Hydrated once, then listing again with the last list (comments) unanswered.
+    async function listingAgain(routes: Parameters<typeof stubFetch>[0], first = listRoutes([ticket()])) {
+        stubFetch(first)
+        const started = await startEngine()
+        const last = deferred()
+        const asked = vi.fn()
+        stubFetch({
+            ...first,
+            ...routes,
+            'POST /api/v1/comments/list': () => {
+                asked()
+                return last.promise
+            },
+        })
+        const hydrating = started.engine.hydrate()
+        await vi.waitFor(() => expect(asked).toHaveBeenCalled())
+        const finish = async () => {
+            last.resolve(page([]))
+            expect(await hydrating).toBe(true)
+            await started.engine.idle()
+        }
+        return { ...started, finish }
+    }
+
+    it('sends an edit at once, and the older list does not undo it', async () => {
+        const { engine, db, finish } = await listingAgain({
+            'PUT /api/v1/tickets/t-1': () => ok(ticket({ title: 'Edited', version: 2 })),
+        })
+
+        await engine.updateTicket('t-1', { title: 'Edited' })
+        await vi.waitFor(async () => expect((await local(db)).outbox).toEqual([]))
+        expect(engine.status().hydration).toBe('running')
+
+        await finish()
+        expect((await local(db)).tickets).toMatchObject([{ title: 'Edited', version: 2 }])
+        expect(await serverCopies(db)).toMatchObject([{ title: 'Edited', version: 2 }])
+    })
+
+    it('keeps a ticket created meanwhile, which the list does not have', async () => {
+        const { engine, db, finish } = await listingAgain({
+            'POST /api/v1/tickets': () => ok(ticket({ id: 't-9', title: 'New' }), 201),
+        })
+
+        await engine.createTicket({ ...FIELDS, project_id: 'p-1' })
+        await vi.waitFor(async () => expect((await local(db)).outbox).toEqual([]))
+
+        await finish()
+        expect((await local(db)).tickets.map((t) => t.id).toSorted()).toEqual(['t-1', 't-9'])
+    })
+
+    it('keeps a rename of a row that has no version', async () => {
+        const { engine, db, finish } = await listingAgain(
+            { 'PUT /api/v1/epics/e-1': () => ok({ ...EPIC, name: 'Renamed' }) },
+            listRoutes([], [], [], { epics: [EPIC] }),
+        )
+
+        await engine.updateEpic('e-1', { name: 'Renamed' })
+        await vi.waitFor(async () => expect((await local(db)).outbox).toEqual([]))
+
+        await finish()
+        expect((await db.snapshot()).epics).toMatchObject([{ name: 'Renamed' }])
+    })
+
+    it('still takes the sprints the list found for a ticket edited meanwhile', async () => {
+        const sprint = { ...EPIC, id: 'sp-1', name: 'Sprint 1', start_date: null, end_date: null }
+        const { engine, db, finish } = await listingAgain({
+            'POST /api/v1/sprints/list': () => page([sprint]),
+            'PUT /api/v1/tickets/t-1': () => ok(ticket({ title: 'Edited', version: 2 })),
+        })
+
+        await engine.updateTicket('t-1', { title: 'Edited' })
+        await vi.waitFor(async () => expect((await local(db)).outbox).toEqual([]))
+
+        await finish()
+        expect((await local(db)).tickets).toMatchObject([{ title: 'Edited', version: 2, sprint_ids: ['sp-1'] }])
+    })
+
+    it('holds an archive until the list is applied, so the list cannot bring the row back', async () => {
+        const archived = vi.fn(() => new Response(null, { status: 204 }))
+        const { engine, db, finish } = await listingAgain({ 'DELETE /api/v1/tickets/t-1': archived })
+
+        await engine.archiveTicket('t-1')
+        await new Promise((resolve) => setTimeout(resolve, 20))
+        expect(archived).not.toHaveBeenCalled()
+
+        await finish()
+        expect(archived).toHaveBeenCalledTimes(1)
+        expect(await local(db)).toEqual({ tickets: [], outbox: [] })
+    })
+
+    it('tries a refused edit again after its backoff without waiting for the list', async () => {
+        let puts = 0
+        const { engine, db, clock, finish } = await listingAgain({
+            'PUT /api/v1/tickets/t-1': () => (++puts === 1 ? problem(500, 'internal') : ok(ticket({ title: 'Edited', version: 2 }))),
+        })
+
+        await engine.updateTicket('t-1', { title: 'Edited' })
+        await vi.waitFor(() => expect(clock.nextDelay()).not.toBeNull())
+        clock.advance(clock.nextDelay()!)
+        await vi.waitFor(async () => expect((await local(db)).outbox).toEqual([]))
+        expect(engine.status().hydration).toBe('running')
+        await finish()
+    })
+
+    it('asks for the lists of several projects at a time, never more than five', async () => {
+        const projects = Array.from({ length: 12 }, (_, i) => ({ id: `p-${i}`, team_id: 'team-1', name: `P${i}`, key: null, board_id: null, columns: [] }))
+        let open = 0
+        const most: Record<string, number> = {}
+        const slow = (name: string) => async () => {
+            open += 1
+            most[name] = Math.max(most[name] ?? 0, open)
+            await new Promise((resolve) => setTimeout(resolve, 2))
+            open -= 1
+            return page([])
+        }
+        const names = ['boards', 'epics', 'sprints', 'milestones', 'document-folders']
+        stubFetch({
+            ...listRoutes(),
+            'POST /api/v1/projects/list': () => page(projects),
+            ...Object.fromEntries(names.map((name) => [`POST /api/v1/${name}/list`, slow(name)])),
+        })
+        const { engine } = await startEngine()
+
+        expect(engine.status().hydration).toBe('done')
+        expect(most).toEqual(Object.fromEntries(names.map((name) => [name, 5])))
+    })
+})

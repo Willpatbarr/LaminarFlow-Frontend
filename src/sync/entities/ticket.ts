@@ -6,6 +6,7 @@ import {
     isNullableString,
     isString,
     listAll,
+    listEach,
     PAGE_SIZE,
     parseEvent,
     type Codec,
@@ -268,6 +269,12 @@ export const ticketEntity: Entity<'ticket'> = {
         // The feed's ticket frames do not carry sprint membership: the row we
         // already hold keeps its sprints; the history entry that follows moves them.
         carry: (incoming, known) => (known ? { ...incoming, sprint_ids: known.sprint_ids ?? [] } : incoming),
+        // Which sprints it is in comes only from the list; a sprint our write put it
+        // in or took it out of is applied on top.
+        relist: (listed, held, before) => ({
+            ...held,
+            sprint_ids: rebaseIds(before?.sprint_ids, held.sprint_ids, listed.sprint_ids),
+        }),
         // The number is the server's alone and never changes: a row with unsent edits
         // takes it from the server's copy too, so one stored before ids were kept, or
         // made offline, shows its id without waiting for its queue to drain.
@@ -322,21 +329,21 @@ export const ticketEntity: Entity<'ticket'> = {
             const projects = await listAll((cursor) =>
                 api.POST('/api/v1/projects/list', { body: { limit: PAGE_SIZE, cursor } }),
             )
-            for (const project of projects) {
-                const sprints = await listAll(() => api.POST('/api/v1/sprints/list', { body: { project_id: project.id } }))
-                for (const sprint of sprints) {
-                    const inSprint = await listAll((cursor) =>
-                        api.POST('/api/v1/tickets/list', {
-                            body: {
-                                limit: PAGE_SIZE,
-                                cursor,
-                                filter: { op: 'and', conditions: [{ field: 'sprint', op: 'eq', value: sprint.id }] },
-                                sort: [{ field: 'created_at', desc: false }],
-                            },
-                        }),
-                    )
-                    for (const ticket of inSprint) members.set(ticket.id, [...(members.get(ticket.id) ?? []), sprint.id])
-                }
+            const sprints = await listEach(projects, (project) =>
+                listAll(() => api.POST('/api/v1/sprints/list', { body: { project_id: project.id } })),
+            )
+            for (const sprint of sprints) {
+                const inSprint = await listAll((cursor) =>
+                    api.POST('/api/v1/tickets/list', {
+                        body: {
+                            limit: PAGE_SIZE,
+                            cursor,
+                            filter: { op: 'and', conditions: [{ field: 'sprint', op: 'eq', value: sprint.id }] },
+                            sort: [{ field: 'created_at', desc: false }],
+                        },
+                    }),
+                )
+                for (const ticket of inSprint) members.set(ticket.id, [...(members.get(ticket.id) ?? []), sprint.id])
             }
             return tickets.map((ticket) => toTicket(ticket, members.get(ticket.id) ?? []))
         },

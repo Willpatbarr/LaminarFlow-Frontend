@@ -1,6 +1,6 @@
 import type { components } from '@/api/schema'
 
-import { answer, isNullableString, isString, listAll, PAGE_SIZE, type Codec, type Outcome, type RemoteEvent } from '../http'
+import { answer, isNullableString, isString, listAll, listEach, PAGE_SIZE, type Codec, type Outcome, type RemoteEvent } from '../http'
 import type { DocFolder, DocFolderFields } from '../types'
 import type { Entity } from './entity'
 
@@ -89,14 +89,12 @@ export const folderEntity: Entity<'document_folder'> = {
             const projects = await listAll((cursor) =>
                 api.POST('/api/v1/projects/list', { body: { limit: PAGE_SIZE, cursor } }),
             )
-            const out: DocFolder[] = []
-            for (const project of projects) {
+            return listEach(projects, async (project) => {
                 const listed = await listAll(() =>
                     api.POST('/api/v1/document-folders/list', { body: { project_id: project.id } }),
                 )
-                out.push(...listed.map(toFolder))
-            }
-            return out
+                return listed.map(toFolder)
+            })
         },
 
         async send(api, entry): Promise<Outcome<DocFolder, never>> {
