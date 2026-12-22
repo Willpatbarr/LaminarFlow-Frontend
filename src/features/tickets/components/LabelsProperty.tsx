@@ -21,7 +21,8 @@ import './PropertyPicker.css'
 // are the labels the ticket has; the "+" opens one list of the team's labels
 // (ticked when applied; a press toggles and the list stays open) with a search
 // box. Typing a name nobody has offers "Create “name”" with the colour to give
-// it; Enter picks the exact match if there is one, else creates.
+// it. Enter picks the exact match, else the first one listed; it creates only
+// when nothing matches (LFW-106).
 
 type LabelsPropertyProps = {
     projectId: string
@@ -92,7 +93,7 @@ function LabelList(props: LabelsPropertyProps) {
     }
 
     function enter() {
-        const match = exact()
+        const match = exact() ?? rows()[0]
         if (match) {
             setQuery('')
             props.onToggle(match.id, !props.ids.includes(match.id))

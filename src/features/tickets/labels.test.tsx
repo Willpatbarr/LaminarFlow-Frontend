@@ -122,6 +122,51 @@ describe('creating a label from the picker', () => {
         await vi.waitFor(() => expect(puts.at(-1)).toMatchObject({ label_ids: ['l-1'] }))
         expect(posts).toEqual([])
     })
+
+    describe('Enter in the search box (LFW-106)', () => {
+        const OTHER = { id: 'l-3', team_id: 'team-1', name: 'webd-other', color: 'blue', ...stamp }
+        const BUILD_UI = { id: 'l-4', team_id: 'team-1', name: 'build-ui', color: 'blue', ...stamp }
+
+        async function typeAndEnter(text: string) {
+            const posts: unknown[] = []
+            const puts: unknown[] = []
+            await open('/tickets/t-1', {
+                ...listRoutes([ticket({ id: 't-1', version: 3 })], [], [], { labels: [BUG, BUILD_UI, UI, OTHER] }),
+                'POST /api/v1/labels': async (request) => {
+                    const body = await bodyOf(request)
+                    posts.push(body)
+                    return ok({ id: 'l-new', ...body, ...stamp })
+                },
+                'PUT /api/v1/tickets/t-1': async (request) => {
+                    const body = await bodyOf(request)
+                    puts.push(body)
+                    return ok(ticket({ ...body, id: 't-1', version: 4, updated_by: ME }))
+                },
+            })
+            const user = userEvent.setup()
+            await user.click(await screen.findByRole('button', { name: 'Add label' }))
+            await user.type(await screen.findByRole('searchbox', { name: 'Search or create a label' }), `${text}{Enter}`)
+            return { posts, puts }
+        }
+
+        it('picks the first match of a partial name, and makes no label', async () => {
+            const { posts, puts } = await typeAndEnter('webd-ot')
+            await vi.waitFor(() => expect(puts.at(-1)).toMatchObject({ label_ids: ['l-3'] }))
+            expect(posts).toEqual([])
+        })
+
+        it('picks the label of exactly that name over an earlier partial match', async () => {
+            const { posts, puts } = await typeAndEnter('ui')
+            await vi.waitFor(() => expect(puts.at(-1)).toMatchObject({ label_ids: ['l-2'] }))
+            expect(posts).toEqual([])
+        })
+
+        it('creates the label when nothing matches', async () => {
+            const { posts, puts } = await typeAndEnter('feature')
+            await vi.waitFor(() => expect(puts.at(-1)).toMatchObject({ label_ids: ['l-new'] }))
+            expect(posts).toEqual([{ team_id: 'team-1', name: 'feature', color: 'green' }])
+        })
+    })
 })
 
 describe('the label list in team settings', () => {
