@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import openapi from '../../../api/openapi.json?raw'
 
-import { connectSyncToSession, wipeLocalData } from '@/sync'
+import { connectSyncToSession, sync, wipeLocalData } from '@/sync'
 import { doc, listRoutes, ME, ticket } from '@/sync/testing/harness'
 import { openApp, startAnonymous } from '@/testing/app'
 import { bodyOf, ok, problem } from '@/testing/fetch'
@@ -122,6 +122,44 @@ describe('the thread on the ticket page', () => {
         await waitFor(() => expect(posts).toHaveLength(1))
         expect(posts[0].body).toEqual({ ticket_id: 't-1', body: 'Looks right' })
         expect(posts[0].key).toBeTruthy()
+    })
+
+    it('says a comment posted offline is saved on this device, and sends it once back online (LFW-74)', async () => {
+        const posts: Record<string, unknown>[] = []
+        await openApp('/tickets/t-1', {
+            ...listRoutes([ticket({ id: 't-1' })]),
+            'POST /api/v1/comments': async (request) => {
+                const body = await bodyOf(request)
+                posts.push(body)
+                return ok(comment({ id: 'c-new', body: body.body }))
+            },
+        })
+        const region = await thread()
+        await waitFor(() => expect(sync.hydrated).toBe(true))
+        const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+        try {
+            window.dispatchEvent(new Event('offline'))
+            const user = userEvent.setup()
+            await user.click(await within(region).findByRole('textbox', { name: 'Add a comment' }))
+            await user.keyboard('Written offline')
+            await user.click(within(region).getByRole('button', { name: 'Comment' }))
+
+            const note = 'Saved on this device. Not synced yet'
+            expect(await within(region).findByText(note)).toBeInTheDocument()
+            expect(within(region).queryByText('Sending…')).toBeNull()
+            expect(posts).toHaveLength(0)
+
+            online.mockReturnValue(true)
+            window.dispatchEvent(new Event('online'))
+            await waitFor(() => expect(posts).toHaveLength(1))
+            await waitFor(() => expect(sync.outbox).toHaveLength(0))
+            expect(within(region).queryByText(note)).toBeNull()
+            expect(within(region).queryByText('Sending…')).toBeNull()
+            expect(within(region).getByText('Written offline')).toBeInTheDocument()
+            expect(posts).toHaveLength(1)
+        } finally {
+            online.mockRestore()
+        }
     })
 
     it('posts on Ctrl+Enter once however fast it is pressed, and Enter alone is a new line', async () => {
