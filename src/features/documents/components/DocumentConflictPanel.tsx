@@ -31,8 +31,8 @@ type Difference = { field: string; mine: string; theirs: string }
 
 // The ConflictPanel's pattern, for a document (LAM-71): information with three
 // honest ways forward, nothing lost, no merge. The text is compared as the
-// Markdown it is stored as. A document's 409 names nobody, so it says only
-// when it changed.
+// Markdown it is stored as. A document's 409 names nobody, so it says
+// "Someone else" and when (LFW-77).
 export function DocumentConflictPanel(props: DocumentConflictPanelProps) {
     const headingId = createUniqueId()
     const [confirming, setConfirming] = createSignal(false)
@@ -105,7 +105,7 @@ export function DocumentConflictPanel(props: DocumentConflictPanelProps) {
                 This document needs a decision
             </h2>
             <p class="t-body">
-                This document was {archived() ? 'archived' : 'edited'} somewhere else{' '}
+                Someone else {archived() ? 'archived' : 'edited'} this document{' '}
                 <RelativeTime at={props.conflict.changed_at} />.
             </p>
             <p class="t-body">Your change hasn't been saved to the server. It's still here.</p>
