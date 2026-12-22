@@ -165,6 +165,11 @@ describe('an edit that lost to someone else\'s', () => {
         const { user, title } = await conflicted()
         const region = await screen.findByRole('region', { name: 'This document needs a decision' })
         await user.click(within(region).getByRole('button', { name: 'Keep theirs' }))
+        // It asks first, naming what goes (LFW-78).
+        const dialog = screen.getByRole('dialog', { name: 'Set your version aside?' })
+        expect(dialog).toHaveTextContent('Your title is not kept.')
+        expect(title).toHaveValue('Mine')
+        await user.click(within(dialog).getByRole('button', { name: 'Keep theirs' }))
         await waitFor(() => expect(sync.outbox).toEqual([]))
         await waitFor(() => expect(title).toHaveValue('Notes'))
         expect(await screen.findByText('Kept their version. Your change was discarded.')).toBeInTheDocument()
