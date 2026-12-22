@@ -168,17 +168,18 @@ export function SideNav(props: SideNavProps) {
     // switcher stays a working control.
     //
     // On a tablet (768-1024px) the full sidebar would leave the content too
-    // little room, so with no stored choice it starts as the rail; expanded, it
-    // floats over the content instead of pushing it (AppShell.css). A choice the
-    // user has made always wins, at any width. In the phone drawer it never
-    // collapses: the drawer is already the compact form.
+    // little room, so every load starts as the rail, whatever choice is stored
+    // (LFW-80); expanded, it floats over the content instead of pushing it
+    // (AppShell.css). On a desktop the stored choice wins. In the phone drawer
+    // it never collapses: the drawer is already the compact form.
     const [chosen, setChosen] = createSignal<boolean | undefined>(storedCollapsed())
     const tablet = useMediaQuery(TABLET_QUERY)
     const phone = useMediaQuery(NARROW_QUERY)
     // On a tablet an expanded sidebar is an overlay (LAM-218). Shutting it by
     // navigating, clicking away or pressing Escape is not a new preference, so
     // it is not stored: it only holds the rail until the user expands it again.
-    const [dismissed, setDismissed] = createSignal(false)
+    // It starts shut, so a stored "expanded" does not cover the page on load.
+    const [dismissed, setDismissed] = createSignal(true)
     const collapsed = () => !phone() && (tablet() && dismissed() ? true : (chosen() ?? tablet()))
     const overlayOpen = () => tablet() && !phone() && !collapsed()
     const toggle = () => {
