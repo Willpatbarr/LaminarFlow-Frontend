@@ -504,3 +504,54 @@ describe('SideNav tablet overlay (LAM-218)', () => {
         expect(document.querySelector('.side-nav__tip')).toHaveTextContent('Settings')
     })
 })
+
+describe('SideNav long names (LFW-58)', () => {
+    beforeEach(() => localStorage.clear())
+    afterEach(() => {
+        vi.unstubAllGlobals()
+        vi.restoreAllMocks()
+    })
+
+    const LONG = 'weba Proj Beta with a long name that should cut off in the sidebar'
+
+    // jsdom has no layout: a label is as wide as its text here, in a 190px row.
+    function layout() {
+        vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockImplementation(function (this: Element) {
+            return (this.textContent ?? '').length * 7
+        })
+        vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(190)
+    }
+
+    const nav = () => (
+        <SideNav
+            links={[{ label: 'Tickets', href: '/' }]}
+            projects={[{ label: LONG, href: '/projects/p1' }]}
+            create={[{ label: `New project in ${LONG}`, icon: 'project', onClick: () => {} }]}
+            userName="Ada"
+            onLogout={() => {}}
+        />
+    )
+    const tip = () => document.querySelector('.side-nav__tip')
+
+    it('shows the full name in the tooltip when the expanded sidebar cuts it, on hover and on focus', async () => {
+        screenIs('desktop')
+        layout()
+        render(nav)
+        const user = userEvent.setup()
+        await user.hover(screen.getByRole('link', { name: LONG }))
+        expect(tip()).toHaveTextContent(LONG)
+        // A name that fits is already readable.
+        await user.hover(screen.getByRole('link', { name: 'Tickets' }))
+        expect(tip()).toBeNull()
+        screen.getByRole('button', { name: `New project in ${LONG}` }).focus()
+        await waitFor(() => expect(tip()).toHaveTextContent(`New project in ${LONG}`))
+    })
+
+    it('has no tooltip in the phone drawer, where the row grows instead', async () => {
+        screenIs('phone')
+        layout()
+        render(nav)
+        await userEvent.setup().hover(screen.getByRole('link', { name: LONG }))
+        expect(tip()).toBeNull()
+    })
+})
