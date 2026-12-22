@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { bodyOf, ok, stubFetch } from '@/testing/fetch'
+import { bodyOf, ok, problem, stubFetch } from '@/testing/fetch'
 
 import { listRoutes, ME, page, startEngine, ticket } from './testing/harness'
 
@@ -294,6 +294,93 @@ describe('the change feed (LAM-103)', () => {
         })
         await engine.applyRemote(feed('epic.deleted', 'epic', EPIC))
         expect((await db.snapshot()).tickets[0].epic_id).toBeNull()
+    })
+})
+
+// The server as it is after a teammate's deletes: it refuses a write that names a gone
+// epic, milestone, label or sprint, one field at a time.
+describe('deleted while an edit that names it was waiting (LFW-97)', () => {
+    const GONE = [EPIC, MILESTONE, LABEL, SPRINT]
+    const KEPT = { ...LABEL, id: 'l-2', name: 'kept' }
+
+    async function offlineEdit(patch: Parameters<Awaited<ReturnType<typeof startEngine>>['engine']['updateTicket']>[1]) {
+        const lists = { epics: [EPIC], sprints: [SPRINT], milestones: [MILESTONE], labels: [LABEL, KEPT] }
+        const deleted = { epics: [] as typeof lists.epics, sprints: [] as typeof lists.sprints, milestones: [] as typeof lists.milestones, labels: [KEPT] }
+        const gone = new Set<string>()
+        const puts: Record<string, unknown>[] = []
+        let saved = ticket({ id: 't-1', version: 1 })
+        stubFetch({
+            ...listRoutes([], [], [], lists),
+            'POST /api/v1/tickets/list': async (request) => page((await bodyOf(request)).filter ? [] : [saved]),
+            'PUT /api/v1/tickets/t-1': async (request) => {
+                const body = (await bodyOf(request)) as Record<string, unknown>
+                puts.push(body)
+                if (request.headers.get('If-Match') !== `"${saved.version}"`) {
+                    return new Response(
+                        JSON.stringify({ title: 'Conflict', status: 409, code: 'ticket_conflict', current: saved, changed_by: { account_id: ME, display_name: 'Me' }, changed_at: saved.updated_at }),
+                        { status: 409, headers: { 'Content-Type': 'application/problem+json' } },
+                    )
+                }
+                if (gone.has(body.epic_id as string)) return problem(422, 'epic_not_found')
+                if (gone.has(body.milestone_id as string)) return problem(422, 'milestone_not_found')
+                if ((body.label_ids as string[]).some((id) => gone.has(id))) return problem(422, 'label_not_found')
+                saved = { ...saved, ...body, version: saved.version + 1 }
+                return ok(saved)
+            },
+            'POST /api/v1/sprints/sp-1/tickets': () => problem(404, 'sprint_not_found'),
+        })
+        const started = await startEngine()
+        started.net.goOffline()
+        await started.engine.updateTicket('t-1', patch)
+        // A teammate deletes them all; no frame reaches this device.
+        for (const { id } of GONE) gone.add(id)
+        Object.assign(lists, deleted)
+        started.net.goOnline()
+        await started.engine.idle()
+        return { ...started, puts }
+    }
+
+    const everything = { title: 'Mine', epic_id: 'e-1', milestone_id: 'm-1', label_ids: ['l-1', 'l-2'], sprint_ids: ['sp-1'] }
+    const cleared = { title: 'Mine', epic_id: null, milestone_id: null, label_ids: ['l-2'], sprint_ids: [] }
+
+    it('goes through without them once the lists of a reconnect show they are gone', async () => {
+        const { engine, db, puts } = await offlineEdit(everything)
+        expect((await db.snapshot()).outbox[0]).toMatchObject({ state: 'failed', error: { code: 'epic_not_found' } })
+
+        await engine.hydrate()
+        await engine.idle()
+
+        const snapshot = await db.snapshot()
+        expect(snapshot.outbox).toEqual([])
+        expect(snapshot.tickets[0]).toMatchObject(cleared)
+        // Refused once, then sent once more, not once per field.
+        expect(puts).toHaveLength(2)
+    })
+
+    it('goes through without a deleted sprint, whose refusal comes after the ticket itself was saved', async () => {
+        const { engine, db } = await offlineEdit({ title: 'Mine', sprint_ids: ['sp-1'] })
+        expect((await db.snapshot()).outbox[0]).toMatchObject({ state: 'failed', error: { code: 'sprint_not_found' } })
+
+        await engine.hydrate()
+        await engine.idle()
+
+        const snapshot = await db.snapshot()
+        expect(snapshot.outbox).toEqual([])
+        expect(snapshot.tickets[0]).toMatchObject({ title: 'Mine', sprint_ids: [] })
+    })
+
+    it('goes through when the delete frames arrive after the edit was refused', async () => {
+        const { engine, db } = await offlineEdit(everything)
+
+        await engine.applyRemote(feed('epic.deleted', 'epic', EPIC))
+        await engine.applyRemote(feed('milestone.deleted', 'milestone', MILESTONE))
+        await engine.applyRemote(feed('label.deleted', 'label', LABEL))
+        await engine.applyRemote(feed('sprint.deleted', 'sprint', SPRINT))
+        await engine.idle()
+
+        const snapshot = await db.snapshot()
+        expect(snapshot.outbox).toEqual([])
+        expect(snapshot.tickets[0]).toMatchObject(cleared)
     })
 })
 
