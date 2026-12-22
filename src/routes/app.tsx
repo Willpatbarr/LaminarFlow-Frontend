@@ -28,6 +28,7 @@ import { JoinedTeamToast } from '@/features/teams/JoinedTeamToast'
 import { NoTeamScreen } from '@/features/teams/NoTeamScreen'
 import { ToastOverflow } from '@/components/ui/ToastOverflow'
 import { MentionLinkToast } from '@/features/links/mentionOffer'
+import { ArchivedDocumentToast } from '@/features/documents/components/ArchivedDocumentToast'
 import { MadeAspectToast } from '@/features/documents/components/MadeAspectToast'
 import { ReviewRequestedToast } from '@/features/review/ReviewRequestedToast'
 import { ArchiveUndoToast } from '@/features/tickets/components/ArchiveUndoToast'
@@ -400,6 +401,7 @@ export function AppLayout(props: RouteSectionProps) {
                     <Show when={sync.active}>
                         <SyncTroubleToast />
                         <ArchiveUndoToast />
+                        <ArchivedDocumentToast />
                         <CreatedTicketToast />
                         <ReviewRequestedToast />
                         <MadeAspectToast />

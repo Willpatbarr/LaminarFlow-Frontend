@@ -2,10 +2,11 @@ import { useNavigate } from '@solidjs/router'
 import type { JSX } from '@solidjs/web'
 import { createEffect, createMemo, createSignal, createUniqueId, For, Match, Show, Switch, untrack } from 'solid-js'
 
-import { can } from '@/features/auth'
+import { can, denial } from '@/features/auth'
 import { Button } from '@/components/ui/Button'
 import { Banner } from '@/components/ui/Banner'
 import { FieldFoot } from '@/components/ui/CharacterCount'
+import { Modal } from '@/components/ui/Modal'
 import { Popover } from '@/components/ui/Popover'
 import { Select } from '@/components/ui/Select'
 import { SkeletonBox } from '@/components/ui/Skeleton'
@@ -16,6 +17,7 @@ import { AspectSummary } from '@/features/aspects/components/AspectSummary'
 import { bodyForConversion, createAspectTypeFeed, orderedFields } from '@/features/aspects/fields'
 import {
     discard,
+    documentArchiveOnHold,
     documentById,
     documentHead,
     documentSyncState,
@@ -46,6 +48,7 @@ import { createAutosave } from '../autosave'
 import { CONTENT_KEY, TITLE_MAX } from '../content'
 import { createReviewTarget } from '../reviewTarget'
 import { destinations, TOP_LEVEL } from '../folderTree'
+import { archiveDocumentWithUndo } from './ArchivedDocumentToast'
 import { DocumentConflictPanel } from './DocumentConflictPanel'
 import { moveDocument } from './FolderTree'
 import { PageLayout, PageRail } from '@/components/ui/PageLayout'
@@ -195,14 +198,14 @@ function DocumentEditor(props: DocumentEditorProps) {
     const conflicted = createMemo(() => {
         const found = head()
         return found?.state === 'conflict' && found.conflict
-            ? { entryId: found.id, conflict: found.conflict, clashing: found.clashing }
+            ? { entryId: found.id, kind: found.kind, conflict: found.conflict, clashing: found.clashing }
             : null
     })
     const refused = createMemo(() => {
         const found = head()
         return found?.state === 'failed' && found.error ? { entryId: found.id, message: refusal(found.error) } : null
     })
-    const locked = () => conflicted() !== null || !can('ticket:write')
+    const locked = () => conflicted() !== null || documentArchiveOnHold(id()) || !can('ticket:write')
 
     // Typed in any aspect field and not yet saved.
     const [fieldDrafts, setFieldDrafts] = createSignal(0)
@@ -272,6 +275,12 @@ function DocumentEditor(props: DocumentEditorProps) {
     async function useMine() {
         const found = conflicted()
         if (!found) return
+        if (found.kind === 'archive') {
+            // As archiving does: leave first, the row is about to disappear.
+            navigate('/documents')
+            await retry(found.entryId)
+            return
+        }
         props.announce('Sending your version.')
         await retry(found.entryId)
         if (documentHead(id())?.state === 'conflict') {
@@ -294,6 +303,16 @@ function DocumentEditor(props: DocumentEditorProps) {
                 ? 'Saved your version as a new document. The original stays archived.'
                 : 'Saved your version as a new document. The original is back to their version.',
         )
+    }
+
+    const [confirmingArchive, setConfirmingArchive] = createSignal(false)
+    function archive() {
+        // Leave first: the row disappears the moment it is archived, and this
+        // page would show "not found" for a frame on the way out.
+        const archiving = id()
+        setConfirmingArchive(false)
+        navigate('/documents')
+        void archiveDocumentWithUndo(archiving)
     }
 
     const titleErrorId = createUniqueId()
@@ -319,6 +338,17 @@ function DocumentEditor(props: DocumentEditorProps) {
                     }}
                 />
             </Show>
+            {/* On a narrow screen this sits in a Popover, which makes way for the question. */}
+            <div class="document__action" data-popover-close>
+                <Button
+                    variant="danger"
+                    disabled={locked()}
+                    disabledReason={denial('ticket:write', 'archive documents')}
+                    onClick={() => setConfirmingArchive(true)}
+                >
+                    Archive document
+                </Button>
+            </div>
         </DocumentActions>
     )
 
@@ -420,6 +450,7 @@ function DocumentEditor(props: DocumentEditorProps) {
                 <Show when={conflicted()}>
                     {(found) => (
                         <DocumentConflictPanel
+                            kind={found().kind === 'archive' ? 'archive' : 'update'}
                             conflict={found().conflict}
                             only={found().clashing?.some((f) => f === 'type' || f === 'aspect_type_id') ? undefined : found().clashing}
                             mine={props.doc}
@@ -508,6 +539,17 @@ function DocumentEditor(props: DocumentEditorProps) {
             <Show when={!narrow()}>
                 <PageRail label="Document actions">{actions()}</PageRail>
             </Show>
+
+            <Show when={confirmingArchive()}>
+                <Modal
+                    title={`Archive “${props.doc.title.trim() || 'Untitled'}”?`}
+                    consequence="It leaves the list for everyone. Its comments are kept."
+                    confirm="Archive"
+                    destructive
+                    onConfirm={archive}
+                    onCancel={() => setConfirmingArchive(false)}
+                />
+            </Show>
         </div>
     )
 }
@@ -517,7 +559,7 @@ type DocumentActionsProps = {
     hasSelection: boolean
     problem: string
     onRequest: () => void
-    /** The rest of the page's controls (making it an Aspect). */
+    /** The rest of the page's controls (making it an Aspect, archiving it). */
     children: JSX.Element
 }
 

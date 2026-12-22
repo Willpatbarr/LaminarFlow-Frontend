@@ -99,7 +99,7 @@ import { identifierOf, isTempId } from './types'
 ║      askForSavedView                         one view as the server has it now (LFW-71)
 ║      boardById, boardsForProject, boardHead, updateBoard   boards and their columns (LAM-107)
 ║      documentById, documentSyncState, documentHead, createDocument, updateDocument,
-║      archiveDocument, unarchiveDocument           the same, for documents (LAM-125)
+║      archiveDocument, unarchiveDocument, documentArchiveOnHold   the same, for documents (LAM-125)
 ║      foldersForProject, folderById, folderHead, createFolder, updateFolder, deleteFolder   document folders
 ║      retry, discard, keepTheirs, keepAsNew, resume, rehydrate   for the error and conflict screens
 ║      resumeFor, retryNow                         after a re-login (same account only); skip the backoff
@@ -768,6 +768,12 @@ export function archiveOnHold(id: string): boolean {
     return head?.kind === 'archive' && (head.state === 'conflict' || head.state === 'failed')
 }
 
+/** `archiveOnHold`, for a document. */
+export function documentArchiveOnHold(id: string): boolean {
+    const head = documentHead(id)
+    return head?.kind === 'archive' && (head.state === 'conflict' || head.state === 'failed')
+}
+
 /** How many changes have not reached the server: one per outbox entry. */
 export function unsyncedCount(): number {
     return state.outbox.length
@@ -1072,10 +1078,14 @@ export async function deleteFolder(id: string): Promise<boolean> {
     return found
 }
 
-export async function archiveDocument(id: string): Promise<boolean> {
-    const found = await running().engine.archiveDocument(resolveId(id))
+/** Resolves with the document as it was when it was archived, or null if there
+ *  was no such document. As `archiveTicket`. */
+export async function archiveDocument(id: string): Promise<Doc | null> {
+    const { engine } = running()
+    const found = await engine.archiveDocument(resolveId(id))
+    const archived = found ? engine.archivedDocument(resolveId(id)) : null
     await caughtUp()
-    return found
+    return archived
 }
 
 /** Undoes an archive. Pass the document as it was before it was archived. As

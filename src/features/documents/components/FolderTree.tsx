@@ -11,6 +11,8 @@ import { denial } from '@/features/auth'
 import {
     createFolder,
     deleteFolder,
+    documentArchiveOnHold,
+    documentHead,
     folderById,
     foldersForProject,
     sync,
@@ -20,6 +22,7 @@ import {
     type DocFolder,
 } from '@/sync'
 
+import { archiveDocumentWithUndo } from './ArchivedDocumentToast'
 import { buildTree, destinations, folderContents, insideOf, pathLabel, TOP_LEVEL, type FolderNode } from '../folderTree'
 
 /*
@@ -29,7 +32,7 @@ import { buildTree, destinations, folderContents, insideOf, pathLabel, TOP_LEVEL
 │      FolderTree      the tree: folders (collapsible) and documents, drag to move
 │      FolderDialogs   new / rename / move / delete, as one modal at a time
 │      FolderDialog    what FolderDialogs is showing
-│      DocumentMenu    a document row's ⋯ menu ("Move to folder…")
+│      DocumentMenu    a document row's ⋯ menu ("Move to folder…", "Archive")
 */
 // Collapse is fine; hide is not. A folder is closed by default and remembered
 // open per device, but every action has a visible home: each row's ⋯ menu. Drag
@@ -172,6 +175,7 @@ const countLabel = (count: number) => (count === 1 ? '1 document' : `${count} do
 
 /** A document row's ⋯ menu. */
 export function DocumentMenu(props: { document: Doc; title: string; onDialog: (dialog: FolderDialog) => void }) {
+    const undecided = () => documentHead(props.document.id)?.state === 'conflict' || documentArchiveOnHold(props.document.id)
     return (
         <RowMenu label={`Actions for ${props.title}`}>
             <RowMenuItem
@@ -179,6 +183,12 @@ export function DocumentMenu(props: { document: Doc; title: string; onDialog: (d
                 onSelect={() => props.onDialog({ kind: 'move-document', document: props.document })}
             >
                 Move to folder…
+            </RowMenuItem>
+            <RowMenuItem
+                disabledReason={denial('ticket:write', 'archive documents') ?? (undecided() ? 'Open it first: a change to it needs a decision' : undefined)}
+                onSelect={() => void archiveDocumentWithUndo(props.document.id)}
+            >
+                Archive
             </RowMenuItem>
         </RowMenu>
     )

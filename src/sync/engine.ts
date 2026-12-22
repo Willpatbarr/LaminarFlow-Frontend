@@ -244,6 +244,8 @@ export type SyncEngine = {
     createDocument(document: NewDoc): Promise<Doc>
     updateDocument(id: string, patch: Partial<DocFields>, options?: UpdateOptions): Promise<boolean>
     archiveDocument(id: string): Promise<boolean>
+    /** As `archivedTicket`. */
+    archivedDocument(id: string): Doc | null
     unarchiveDocument(document: Doc): Promise<string | null>
     /** Sends a parked entry again. For a conflict this means "mine wins": it is
      *  resent against the server's current version. False if there is no such
@@ -2053,6 +2055,7 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
         createDocument: (document) => create('document', document),
         updateDocument: (id, patch, options) => update('document', id, patch, options),
         archiveDocument: (id) => archive('document', id),
+        archivedDocument: (id) => (lastSeen.get(live(id)) as Doc | undefined) ?? null,
         unarchiveDocument: (document) => unarchive('document', document),
         retry,
         discard,
