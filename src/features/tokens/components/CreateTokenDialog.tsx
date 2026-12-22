@@ -9,7 +9,7 @@ import { Modal } from '@/components/ui/Modal'
 import { session } from '@/features/auth'
 
 import { describeFailure, type TokenFailure } from '../failures'
-import { DANGEROUS_SCOPES, DANGEROUS_WARNING, describeScope, layoutScopes } from '../scopes'
+import { DANGEROUS_SCOPES, DANGEROUS_TITLE, DANGEROUS_WARNING, describeScope, layoutScopes } from '../scopes'
 import { createToken } from '../tokens'
 import './tokens.css'
 import { Checkbox } from '@/components/ui/Checkbox'
@@ -168,7 +168,7 @@ export function CreateTokenDialog(props: CreateTokenDialogProps) {
                                 </summary>
                                 <p class="t-meta tokens__warning">{DANGEROUS_WARNING}</p>
                                 <For each={layout().dangerous} keyed={(scope) => scope}>
-                                    {(scope) => scopeBox(scope, () => 'Delete account', () => '')}
+                                    {(scope) => scopeBox(scope, () => DANGEROUS_TITLE, () => '')}
                                 </For>
                                 <Show when={dangerPicked()}>
                                     <label class="t-body tokens__confirm" for="token-understood">

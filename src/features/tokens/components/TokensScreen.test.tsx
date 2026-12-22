@@ -42,8 +42,32 @@ describe('TokensScreen', () => {
         render(() => <TokensScreen />)
 
         expect(await screen.findByText('CI key')).toBeInTheDocument()
-        expect(screen.getByText('ticket:read')).toBeInTheDocument()
+        expect(screen.getByText('Tickets and content: read')).toBeInTheDocument()
         expect(screen.getByText(/Last used Never/)).toBeInTheDocument()
+    })
+
+    it('names permissions in plain words and marks a token that can delete the account (LFW-76)', async () => {
+        stubFetch({
+            'POST /api/v1/auth/tokens/list': () =>
+                ok({
+                    tokens: [
+                        { ...existing, label: 'Plain', scopes: ['ticket:read', 'project:read', 'project:write'] },
+                        { ...existing, id: 't2', label: 'Danger', scopes: ['account:delete', 'team:read'] },
+                        { ...existing, id: 't3', label: 'Newer', scopes: ['export:read'] },
+                    ],
+                }),
+        })
+        render(() => <TokensScreen />)
+
+        const row = (label: string) => screen.getByText(label).closest('li')!
+        await screen.findByText('Plain')
+        expect(row('Plain')).toHaveTextContent('Tickets and content: read · Projects: read, write')
+        expect(row('Plain').querySelector('.chip')).toBeNull()
+        expect(row('Danger')).toHaveTextContent('Teams and statuses: read')
+        expect(row('Danger').querySelector('.chip')).toHaveTextContent('Delete account')
+        expect(row('Danger')).not.toHaveTextContent('account:delete')
+        // A scope this app has no words for is still shown, by its code.
+        expect(row('Newer')).toHaveTextContent('export:read')
     })
 
     it('keeps Create disabled until a scope is picked, then shows the secret once', async () => {

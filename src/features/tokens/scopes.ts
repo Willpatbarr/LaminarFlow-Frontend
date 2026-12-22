@@ -5,8 +5,10 @@
 │      SCOPE_DESCRIPTIONS   one line per scope code - the single place to add one
 │      SCOPE_GROUPS         the areas, each with a read and a write scope
 │      DANGEROUS_SCOPES     scopes that need an extra confirmation
+│      DANGEROUS_TITLE      what the dangerous scope is called
 │      describeScope        scope code → its one-line description
 │      layoutScopes         the scopes the server offers → groups, dangerous, others
+│      summarizeScopes      scope codes → "Projects: read, write · Settings: read"
 ├─ note ──────────────────────────────────────────
 │      The server decides which scopes exist (GET /auth/me permissions); this file
 │      only says what they mean. A scope the server offers with no entry here is
@@ -41,6 +43,9 @@ export const SCOPE_GROUPS: ScopeGroup[] = [
 
 export const DANGEROUS_SCOPES = ['account:delete']
 
+/** What the dangerous scope is called on screen. */
+export const DANGEROUS_TITLE = 'Delete account'
+
 /** What a holder of the dangerous scope could do, in neutral words. */
 export const DANGEROUS_WARNING =
     'Anyone who has a token with this permission can delete your account, without signing in. ' +
@@ -73,4 +78,17 @@ export function layoutScopes(offered: string[]): ScopeLayout {
     dangerous.forEach((s) => placed.add(s))
     const other = offered.filter((s) => !placed.has(s))
     return { groups, dangerous, other }
+}
+
+/** The scopes in one line of plain words, without the dangerous ones: those are
+ *  marked on their own. A scope with no words here is shown by its code. */
+export function summarizeScopes(scopes: string[]): string {
+    const { groups, other } = layoutScopes(scopes)
+    return [
+        ...groups.map(
+            ({ group, read, write }) =>
+                `${group.title}: ${[read && 'read', write && 'write'].filter(Boolean).join(', ')}`,
+        ),
+        ...other,
+    ].join(' · ')
 }

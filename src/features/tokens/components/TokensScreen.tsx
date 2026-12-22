@@ -5,8 +5,10 @@ import { Button } from '@/components/ui/Button'
 import { Modal } from '@/components/ui/Modal'
 import { Icon } from '@/components/ui/icons/Icon'
 import { PageActions, PageLayout } from '@/components/ui/PageLayout'
+import { StatusPill } from '@/components/ui/StatusPill'
 
 import { describeFailure } from '../failures'
+import { DANGEROUS_SCOPES, DANGEROUS_TITLE, summarizeScopes } from '../scopes'
 import { listTokens, revokeToken, type Token } from '../tokens'
 import { CreateTokenDialog } from './CreateTokenDialog'
 import './tokens.css'
@@ -106,7 +108,12 @@ export function TokensScreen() {
                                     <li class="tokens__row">
                                         <div>
                                             <div class="t-cell">{token().label}</div>
-                                            <div class="t-meta">{token().scopes.join(', ')}</div>
+                                            <div class="t-meta">
+                                                <Show when={token().scopes.some((s) => DANGEROUS_SCOPES.includes(s))}>
+                                                    <StatusPill label={DANGEROUS_TITLE} hue="rust" active />{' '}
+                                                </Show>
+                                                {summarizeScopes(token().scopes)}
+                                            </div>
                                             <div class="t-meta tokens__meta">
                                                 <span>Created {date(token().created_at)}</span>
                                                 <span>
