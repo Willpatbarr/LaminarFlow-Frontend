@@ -23,10 +23,10 @@ import type { Entity } from './entity'
 │      toTicket, parseTicketEvent
 */
 // Sprint membership is the one thing on a ticket row the server does not put on
-// a ticket: it is read by sprint when the list is hydrated, kept across change
-// feed frames (which lack it), and written by the add / remove calls that follow
-// the PUT. A sprint changed on another device therefore shows after the next
-// hydration (reload or reconnect), not at once.
+// a ticket: it is read by sprint when the list is hydrated, kept across the
+// feed's ticket frames (which lack it), and written by the add / remove calls that
+// follow the PUT. A sprint changed elsewhere arrives with the `activity.created`
+// that names it (`moveSprint` in ../engine.ts).
 
 type TicketBody = components['schemas']['TicketBody']
 
@@ -266,7 +266,7 @@ export const ticketEntity: Entity<'ticket'> = {
             return { ...fields, project_id: row.project_id }
         },
         // The feed's ticket frames do not carry sprint membership: the row we
-        // already hold keeps its sprints until the next hydration.
+        // already hold keeps its sprints; the history entry that follows moves them.
         carry: (incoming, known) => (known ? { ...incoming, sprint_ids: known.sprint_ids ?? [] } : incoming),
         // The number is the server's alone and never changes: a row with unsent edits
         // takes it from the server's copy too, so one stored before ids were kept, or

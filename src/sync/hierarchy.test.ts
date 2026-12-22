@@ -134,6 +134,86 @@ describe('the change feed (LAM-103)', () => {
         expect((await db.snapshot()).tickets[0]).toMatchObject({ title: 'Moved', version: 2, sprint_ids: ['sp-1'] })
     })
 
+    // What the server sends for a sprint change: `ticket.updated` without the sprints,
+    // then the history entry that names the sprint (LFW-75).
+    const sprintFrames = (kind: 'sprint_added' | 'sprint_removed', version: number, sprint = 'sp-1') => [
+        { type: 'ticket.updated', ticket_id: 't-1', version, actor_id: 'acc-other', at: 'n', ticket: { ...ticket({ id: 't-1', version }), sprint_ids: undefined } },
+        {
+            type: 'activity.created',
+            activity_id: `a-${version}`,
+            actor_id: 'acc-other',
+            at: 'n',
+            ticket_id: 't-1',
+            activity: {
+                id: `a-${version}`,
+                entity_type: 'ticket',
+                entity_id: 't-1',
+                actor_id: 'acc-other',
+                kind,
+                field: null,
+                summary_before: kind === 'sprint_removed' ? sprint : null,
+                summary_after: kind === 'sprint_added' ? sprint : null,
+                created_at: '2026-01-02T00:00:00Z',
+            },
+        },
+    ]
+
+    it('puts a ticket in a sprint and takes it out as a teammate does (LFW-75)', async () => {
+        stubFetch(listRoutes([ticket({ id: 't-1', version: 1 })]))
+        const { engine, db } = await startEngine()
+
+        for (const frame of sprintFrames('sprint_added', 2)) await engine.applyRemote(frame)
+        expect((await db.snapshot()).tickets[0]).toMatchObject({ version: 2, sprint_ids: ['sp-1'] })
+        expect((await server(db))[0].sprint_ids).toEqual(['sp-1'])
+        // The same entry again changes nothing.
+        expect(await engine.applyRemote(sprintFrames('sprint_added', 2)[1])).toBe(false)
+
+        for (const frame of sprintFrames('sprint_removed', 3)) await engine.applyRemote(frame)
+        expect((await db.snapshot()).tickets[0]).toMatchObject({ version: 3, sprint_ids: [] })
+        expect((await server(db))[0].sprint_ids).toEqual([])
+    })
+
+    it('keeps a teammate\'s sprint change when an unsent edit of another field goes out after it (LFW-75)', async () => {
+        const calls: string[] = []
+        stubFetch({
+            ...listRoutes([ticket({ id: 't-1', version: 1 })]),
+            'PUT /api/v1/tickets/t-1': () => {
+                calls.push('PUT')
+                return ok(ticket({ id: 't-1', version: 3, title: 'Mine' }))
+            },
+            'DELETE /api/v1/sprints/sp-1/tickets/t-1': () => {
+                calls.push('DELETE sp-1')
+                return new Response(null, { status: 204 })
+            },
+        })
+        const { engine, db, net } = await startEngine()
+        net.goOffline()
+        await engine.updateTicket('t-1', { title: 'Mine' })
+        for (const frame of sprintFrames('sprint_added', 2)) await engine.applyRemote(frame)
+        expect((await db.snapshot()).tickets[0]).toMatchObject({ title: 'Mine', sprint_ids: ['sp-1'] })
+
+        net.goOnline()
+        await engine.idle()
+        expect(calls).toEqual(['PUT'])
+        expect((await db.snapshot()).tickets[0]).toMatchObject({ title: 'Mine', sprint_ids: ['sp-1'] })
+    })
+
+    it('keeps the user\'s own unsent sprint change next to a teammate\'s (LFW-75)', async () => {
+        stubFetch(listRoutes([ticket({ id: 't-1', version: 1 })]))
+        const { engine, db, net } = await startEngine()
+        for (const frame of sprintFrames('sprint_added', 2)) await engine.applyRemote(frame)
+        net.goOffline()
+        await engine.updateTicket('t-1', { sprint_ids: ['sp-2'] })
+        // A late echo of the join does not undo the user's removal of it.
+        await engine.applyRemote(sprintFrames('sprint_added', 2)[1])
+        expect((await db.snapshot()).tickets[0].sprint_ids).toEqual(['sp-2'])
+        // Another sprint joins and leaves again beside the user's own.
+        for (const frame of sprintFrames('sprint_added', 3, 'sp-3')) await engine.applyRemote(frame)
+        expect((await db.snapshot()).tickets[0].sprint_ids).toEqual(['sp-2', 'sp-3'])
+        for (const frame of sprintFrames('sprint_removed', 4, 'sp-3')) await engine.applyRemote(frame)
+        expect((await db.snapshot()).tickets[0].sprint_ids).toEqual(['sp-2'])
+    })
+
     it('stores and removes epics, sprints, milestones and labels as their frames arrive', async () => {
         stubFetch(listRoutes())
         const { engine, db } = await startEngine()

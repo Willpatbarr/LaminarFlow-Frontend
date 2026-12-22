@@ -290,6 +290,8 @@ type Rows = EntityTables<any>
 
 /** A queued `project.deleted` frame: the project's id, and its team. */
 type ProjectGone = { projectGone: string; teamId: string | null }
+// A ticket put in a sprint or taken out of it, as the change feed says it.
+type SprintMove = { sprintMoved: string; ticketId: string; joined: boolean }
 
 /** An archive's payload, as the rest arguments of the call: none for an entity
  *  whose archive carries nothing, one for one whose archive says more. */
@@ -362,7 +364,7 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
     // `project.deleted` goes through the same queue as row frames, so the frames the server sent
     // before it (its documents moving to the team, a last edit of one of its tickets) are applied
     // first and cannot bring back a row it took away.
-    let remoteQueue: { event: AnyEvent | ProjectGone; resolve: (changed: boolean) => void }[] = []
+    let remoteQueue: { event: AnyEvent | ProjectGone | SprintMove; resolve: (changed: boolean) => void }[] = []
     // Things archived by someone else, and the version they were archived at.
     // Events are not ordered across writers, so an update at version 2 can still
     // arrive after the archive at 3, and with the server's copy deleted there
@@ -1287,7 +1289,11 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
                 try {
                     const event = item.event
                     applied = await db.write((tx) =>
-                        'projectGone' in event ? dropProject(tx, event) : applyOne(tx, event),
+                        'projectGone' in event
+                            ? dropProject(tx, event)
+                            : 'sprintMoved' in event
+                              ? moveSprint(tx, event)
+                              : applyOne(tx, event),
                     )
                 } catch (error) {
                     // One bad write must not stop the rest; the next hydration
@@ -1381,6 +1387,45 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
         const { type, project_id: id, team_id: teamId } = frame as { type?: unknown; project_id?: unknown; team_id?: unknown }
         if (type !== 'project.deleted' || typeof id !== 'string') return null
         return { projectGone: id, teamId: typeof teamId === 'string' ? teamId : null }
+    }
+
+    // A ticket's sprints are not on its `ticket.updated`, but the `activity.created` that
+    // follows it names the sprint it joined or left (LFW-75). The server's copy takes the
+    // change, and so does what is queued for the ticket: an edit carries every sprint the
+    // ticket had when it was made, and sending that old list would undo this one. A queued
+    // edit that itself puts the ticket in this sprint, or takes it out, stays the user's.
+    async function moveSprint(tx: SyncTx, { sprintMoved: sprint, ticketId, joined }: SprintMove): Promise<boolean> {
+        const server = await tx.serverTickets.get(ticketId)
+        if (!server || (server.sprint_ids ?? []).includes(sprint) === joined) return false
+        const moved = (ids: string[] = []) => {
+            const others = ids.filter((id) => id !== sprint)
+            return joined ? [...others, sprint] : others
+        }
+        await tx.serverTickets.put({ ...server, sprint_ids: moved(server.sprint_ids) })
+        for (const entry of await tx.outbox.forEntity(ticketId)) {
+            if (entry.entity !== 'ticket' || entry.kind !== 'update' || !entry.payload.sprint_ids) continue
+            const was = entry.was?.sprint_ids as string[] | undefined
+            if (was && was.includes(sprint) !== entry.payload.sprint_ids.includes(sprint)) continue
+            await tx.outbox.put({
+                ...entry,
+                payload: { ...entry.payload, sprint_ids: moved(entry.payload.sprint_ids) },
+                ...(was ? { was: { ...entry.was, sprint_ids: moved(was) } } : {}),
+            })
+        }
+        await rebuild(tx, 'ticket', ticketId)
+        return true
+    }
+
+    function sprintMove(frame: unknown): SprintMove | null {
+        if (typeof frame !== 'object' || frame === null) return null
+        const { type, activity } = frame as { type?: unknown; activity?: unknown }
+        if (type !== 'activity.created' || typeof activity !== 'object' || activity === null) return null
+        const { kind, entity_id: ticketId, summary_before, summary_after } = activity as Record<string, unknown>
+        if (kind !== 'sprint_added' && kind !== 'sprint_removed') return null
+        const joined = kind === 'sprint_added'
+        const sprint = joined ? summary_after : summary_before
+        if (typeof ticketId !== 'string' || typeof sprint !== 'string') return null
+        return { sprintMoved: sprint, ticketId, joined }
     }
 
     // Teams and projects are read-only context, not sync entities: there is no outbox, no
@@ -1508,7 +1553,7 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
         if (isTeamJoined(frame)) return isRunning() ? hydrate() : Promise.resolve(false)
         const rename = contextFrame(frame)
         if (rename) return rename
-        const event: AnyEvent | ProjectGone | null = projectGone(frame) ?? remote.parseEvent(frame)
+        const event: AnyEvent | ProjectGone | SprintMove | null = projectGone(frame) ?? sprintMove(frame) ?? remote.parseEvent(frame)
         if (!event || !isRunning()) return Promise.resolve(false)
         const done = new Promise<boolean>((resolve) => remoteQueue.push({ event, resolve }))
         kick()
