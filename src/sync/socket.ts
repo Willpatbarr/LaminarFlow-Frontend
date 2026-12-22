@@ -48,11 +48,14 @@ export interface SocketLike {
 export type SocketClass = new (url: string) => SocketLike
 
 export type Visibility = {
+    /** The tab is in front now. */
+    isVisible(): boolean
     /** Calls `fn` each time the tab comes back to the front. Returns the unsubscribe. */
     onVisible(fn: () => void): () => void
 }
 
 export const browserVisibility: Visibility = {
+    isVisible: () => document.visibilityState !== 'hidden',
     onVisible(fn) {
         const listener = () => {
             if (document.visibilityState !== 'hidden') fn()

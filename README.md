@@ -242,6 +242,10 @@ them.
   server's copy moves (the same rule hydration follows), so a later `discard()`
   goes back to the newest state. The entries' base versions are left alone: a
   stale base must still reach the server and come back as the 409.
+- **Saved views are listed, not announced.** The server sends no saved view
+  events, so `store.ts` has the engine list them alone every 15 seconds while the
+  tab is in front and whenever it comes back to the front, and `/views/:id` asks
+  the server for its view before opening it.
 - **Live only after `hello`.** An open socket is not a working one. A socket
   that has not said hello in 10 seconds is dropped and retried.
 - **Offline is the browser's word.** The `offline` event closes the socket on

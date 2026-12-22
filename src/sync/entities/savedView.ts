@@ -16,9 +16,9 @@ import type { Entity } from './entity'
 //  - the server keeps NO version: no If-Match, no 409. Rows hold a constant 1
 //    and `unversioned` makes the change feed an upsert / remove on the id.
 //  - the server announces NOTHING on the change feed (LAM-86: "no realtime
-//    events"), so `parseEvent` reads no frame. A teammate's new shared view, or
-//    one of yours from another device, arrives with the next hydration (sign-in,
-//    reload, or the "Try again" of a failed load).
+//    events"), so `parseEvent` reads no frame. What a teammate, or you on another
+//    device, made, changed or deleted is found by listing: with every hydration,
+//    and on its own every few seconds (`refreshSavedViews`, LFW-71).
 //  - the list returns the caller's own private views plus the team's shared
 //    ones, per team; this entity lists every team the account has.
 //  - editing and deleting are owner-only: a 403 `saved_view_not_owner` parks the

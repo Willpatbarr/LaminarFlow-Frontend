@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { problem, ok, stubFetch } from '@/testing/fetch'
 
-import { onUnauthorized, resume, resumeFor, startSync, stopSync, sync, ticketById, updateTicket } from './store'
+import { onUnauthorized, resume, resumeFor, SAVED_VIEWS_EVERY_MS, startSync, stopSync, sync, ticketById, updateTicket } from './store'
 import { FakeWebSocket } from './testing/fakeSocket'
 import {
     deferred,
@@ -112,6 +112,88 @@ describe('the connection', () => {
         stubFetch(listRoutes())
         await startSync(ME, { dbName: freshName() })
         expect(FakeWebSocket.last.url).toBe(`ws://${location.host}/api/v1/ws`)
+    })
+})
+
+// The feed has no saved view events, so the client lists them again itself (LFW-71).
+describe('saved views made or deleted by somebody else', () => {
+    const view = (id: string, name: string) => ({
+        id,
+        team_id: 'team-1',
+        project_id: 'p-1',
+        board_id: null,
+        layout: 'list',
+        name,
+        is_shared: true,
+        owner_account_id: 'acc-other',
+        config: {},
+        created_at: '2026-01-01T00:00:00Z',
+        updated_at: '2026-01-01T00:00:00Z',
+    })
+    const names = () => sync.savedViews.map((row) => row.name).toSorted()
+
+    async function openWith(savedViews: unknown[]) {
+        const run = await open(listRoutes([ticket()], [], [], { savedViews }))
+        await settled(() => expect(sync.hydrated).toBe(true))
+        FakeWebSocket.last.hello()
+        await settled(() => expect(sync.hydration).toBe('done'))
+        return run
+    }
+
+    it('come and go without a reload, and without listing everything', async () => {
+        const views = [view('sv-1', 'Old')]
+        const { clock, lists } = await openWith(views)
+        expect(names()).toEqual(['Old'])
+        const before = lists()
+
+        views.push(view('sv-2', 'New'))
+        clock.advance(SAVED_VIEWS_EVERY_MS)
+        await settled(() => expect(names()).toEqual(['New', 'Old']))
+
+        views.shift()
+        clock.advance(SAVED_VIEWS_EVERY_MS)
+        await settled(() => expect(names()).toEqual(['New']))
+        expect(lists()).toBe(before)
+    })
+
+    it('wait while the tab is hidden, and are asked for when it is shown', async () => {
+        const views = [view('sv-1', 'Old')]
+        const { clock, tab } = await openWith(views)
+        const asked = () =>
+            vi.mocked(fetch).mock.calls.filter(([request]) => (request as Request).url.endsWith('/saved-views/list')).length
+        const before = asked()
+
+        tab.hide()
+        views.pop()
+        clock.advance(SAVED_VIEWS_EVERY_MS)
+        await new Promise((done) => setTimeout(done, 20))
+        expect(asked()).toBe(before)
+
+        tab.show()
+        await settled(() => expect(names()).toEqual([]))
+    })
+
+    it('stay as they are when the list fails, and are asked for again', async () => {
+        const views = [view('sv-1', 'Old')]
+        let down = false
+        const routes = listRoutes([ticket()], [], [], { savedViews: views })
+        const { clock } = await open({
+            ...routes,
+            'POST /api/v1/saved-views/list': () =>
+                down ? problem(503, 'service_unavailable') : routes['POST /api/v1/saved-views/list'](),
+        })
+        await settled(() => expect(sync.hydrated).toBe(true))
+
+        down = true
+        views.pop()
+        clock.advance(SAVED_VIEWS_EVERY_MS)
+        await new Promise((done) => setTimeout(done, 20))
+        expect(names()).toEqual(['Old'])
+        expect(sync.hydration).toBe('done')
+
+        down = false
+        clock.advance(SAVED_VIEWS_EVERY_MS)
+        await settled(() => expect(names()).toEqual([]))
     })
 })
 
