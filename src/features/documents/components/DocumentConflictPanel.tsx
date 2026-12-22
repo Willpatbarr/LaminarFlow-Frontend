@@ -11,6 +11,8 @@ import { CONTENT_KEY } from '../content'
 import '@/features/tickets/components/conflict.css'
 
 type DocumentConflictPanelProps = {
+    /** What the user's parked change was. Default: an edit. */
+    kind?: 'update' | 'archive'
     /** What the 409 said: the server's copy and when it changed. */
     conflict: DocConflict
     /** The user's version: the document as it stands here, their edits included. */
@@ -38,11 +40,13 @@ export function DocumentConflictPanel(props: DocumentConflictPanelProps) {
 
     const theirs = () => props.conflict.current
     const archived = () => props.conflict.archived
+    const archiving = () => props.kind === 'archive'
 
     const shown = (field: string) => !props.only || props.only.includes(field)
 
     const differences = (): Difference[] => {
-        if (archived()) return []
+        // An archive has no version of the user's to set beside theirs.
+        if (archived() || archiving()) return []
         const found: Difference[] = []
         if (shown('title') && props.mine.title !== theirs().title) {
             found.push({ field: 'Title', mine: props.mine.title, theirs: theirs().title })
@@ -68,6 +72,7 @@ export function DocumentConflictPanel(props: DocumentConflictPanelProps) {
     // edit, so `only` does not narrow it: words anywhere in it, and a move or a
     // change of type that is not shown side by side above.
     const loses = (): string[] => {
+        if (archiving()) return []
         const mine = props.mine
         const other = theirs()
         const names: string[] = []
@@ -104,6 +109,9 @@ export function DocumentConflictPanel(props: DocumentConflictPanelProps) {
                 <RelativeTime at={props.conflict.changed_at} />.
             </p>
             <p class="t-body">Your change hasn't been saved to the server. It's still here.</p>
+            <Show when={archiving()}>
+                <p class="t-body">You archived this document. What is shown below is their version of it.</p>
+            </Show>
 
             <Show when={differences().length > 0}>
                 <div class="conflict__fields" role="group" aria-label="What differs">
@@ -120,7 +128,7 @@ export function DocumentConflictPanel(props: DocumentConflictPanelProps) {
                     </For>
                 </div>
             </Show>
-            <Show when={!archived() && differences().length === 0}>
+            <Show when={!archived() && !archiving() && differences().length === 0}>
                 <p class="t-meta">Your version and theirs read the same.</p>
             </Show>
 
@@ -142,13 +150,20 @@ export function DocumentConflictPanel(props: DocumentConflictPanelProps) {
                 </Button>
                 <Show when={!archived()}>
                     <Button variant="secondary" disabled={busy()} onClick={() => void run(props.onUseMine)}>
-                        Use mine
+                        {archiving() ? 'Archive anyway' : 'Use mine'}
                     </Button>
                 </Show>
-                <Button variant="primary" disabled={busy()} onClick={() => void run(props.onKeepAsNew)}>
-                    Keep mine as a new document
-                </Button>
+                <Show when={!archiving()}>
+                    <Button variant="primary" disabled={busy()} onClick={() => void run(props.onKeepAsNew)}>
+                        Keep mine as a new document
+                    </Button>
+                </Show>
             </div>
+            <Show when={archiving()}>
+                <p class="conflict__note t-meta">
+                    Archive anyway archives the document as it is now, with their change in it.
+                </p>
+            </Show>
 
             <Show when={confirming()}>
                 <Modal

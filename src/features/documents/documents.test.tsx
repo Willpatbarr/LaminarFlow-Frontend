@@ -176,6 +176,122 @@ describe('an edit that lost to someone else\'s', () => {
     })
 })
 
+describe('archiving a document (LFW-69)', () => {
+    const noContent = (version: number) => new Response(null, { status: 204, headers: { ETag: `"${version}"` } })
+    const notes = doc({ id: 'd-1', title: 'Notes', version: 2, body: { content: 'Words' } })
+
+    it('archives from the row menu at once, and Undo brings it back', async () => {
+        const calls: string[] = []
+        await openApp('/documents', {
+            ...listRoutes([], [notes]),
+            'DELETE /api/v1/documents/d-1': (request) => {
+                calls.push(`DELETE ${request.headers.get('If-Match')}`)
+                return noContent(3)
+            },
+            'POST /api/v1/documents/d-1/unarchive': (request) => {
+                calls.push(`POST ${request.headers.get('If-Match')}`)
+                return noContent(4)
+            },
+        })
+        const user = userEvent.setup()
+        await screen.findByRole('link', { name: 'Notes' })
+        await user.click(screen.getByRole('button', { name: 'Actions for Notes' }))
+        await user.click(await screen.findByRole('menuitem', { name: 'Archive' }))
+
+        expect(await screen.findByText('Archived “Notes”')).toBeInTheDocument()
+        expect(screen.queryByRole('link', { name: 'Notes' })).not.toBeInTheDocument()
+        await waitFor(() => expect(calls).toEqual(['DELETE "2"']))
+        await waitFor(() => expect(sync.outbox).toEqual([]))
+
+        await user.click(screen.getByRole('button', { name: 'Undo' }))
+        expect(await screen.findByRole('link', { name: 'Notes' })).toBeInTheDocument()
+        expect(screen.queryByText('Archived “Notes”')).not.toBeInTheDocument()
+        await waitFor(() => expect(calls).toEqual(['DELETE "2"', 'POST "3"']))
+    })
+
+    it('archives from its page after asking, with words typed just before kept by Undo', async () => {
+        await openApp('/documents/d-1', {
+            ...listRoutes([], [notes]),
+            'PUT /api/v1/documents/d-1': async (request) => ok(docBody({ ...notes, ...(await bodyOf(request)), version: 3 })),
+            'DELETE /api/v1/documents/d-1': () => noContent(4),
+            'POST /api/v1/documents/d-1/unarchive': () => noContent(5),
+        })
+        const user = userEvent.setup()
+        await user.type(await screen.findByLabelText('Document title'), ' two')
+        await user.click(screen.getByRole('button', { name: 'Archive document' }))
+        const dialog = await screen.findByRole('dialog', { name: /^Archive “Notes/ })
+        await user.click(within(dialog).getByRole('button', { name: 'Archive' }))
+
+        expect(await screen.findByText('Archived “Notes two”')).toBeInTheDocument()
+        expect(await screen.findByRole('button', { name: 'New document' })).toBeInTheDocument()
+        await waitFor(() => expect(sync.outbox).toEqual([]))
+        expect(sync.documents).toEqual([])
+
+        await user.click(screen.getByRole('button', { name: 'Undo' }))
+        await waitFor(() => expect(sync.documents).toMatchObject([{ id: 'd-1', title: 'Notes two', version: 5 }]))
+    })
+
+    it('on a phone, asks after the Actions panel has closed', async () => {
+        vi.stubGlobal('matchMedia', (query: string) => ({
+            matches: true,
+            media: query,
+            addEventListener: () => {},
+            removeEventListener: () => {},
+        }))
+        await openApp('/documents/d-1', { ...listRoutes([], [notes]), 'DELETE /api/v1/documents/d-1': () => noContent(3) })
+        const user = userEvent.setup()
+        await user.click(await screen.findByRole('button', { name: 'Actions' }))
+        await user.click(await screen.findByRole('button', { name: 'Archive document' }))
+        const dialog = await screen.findByRole('dialog', { name: 'Archive “Notes”?' })
+        expect(screen.queryByRole('dialog', { name: 'Document actions' })).not.toBeInTheDocument()
+        expect(dialog).toContainElement(document.activeElement as HTMLElement)
+        await user.click(within(dialog).getByRole('button', { name: 'Archive' }))
+        expect(await screen.findByText('Archived “Notes”')).toBeInTheDocument()
+    })
+
+    it('an archive that collided with an edit is decided on the page: keep theirs, or archive anyway', async () => {
+        const deletes: (string | null)[] = []
+        await openApp('/documents/d-1', {
+            ...listRoutes([], [notes]),
+            'DELETE /api/v1/documents/d-1': (request) => {
+                deletes.push(request.headers.get('If-Match'))
+                if (deletes.length > 1) return noContent(6)
+                return new Response(
+                    JSON.stringify({
+                        title: 'Conflict',
+                        status: 409,
+                        code: 'document_conflict',
+                        current: docBody({ ...notes, body: { content: 'Their words' }, version: 5 }),
+                        changed_at: new Date().toISOString(),
+                    }),
+                    { status: 409, headers: { 'Content-Type': 'application/problem+json' } },
+                )
+            },
+        })
+        const user = userEvent.setup()
+        await user.click(await screen.findByRole('button', { name: 'Archive document' }))
+        await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Archive' }))
+        await waitFor(() => expect(sync.outbox).toMatchObject([{ kind: 'archive', state: 'conflict' }]))
+        // Its row is back, and cannot be archived again from there.
+        await user.click(await screen.findByRole('button', { name: 'Actions for Notes' }))
+        expect(await screen.findByRole('menuitem', { name: /^Archive/ })).toHaveAttribute('aria-disabled', 'true')
+        await user.keyboard('{Escape}')
+        await user.click(screen.getByRole('link', { name: 'Notes' }))
+
+        const region = await screen.findByRole('region', { name: 'This document needs a decision' })
+        expect(region).toHaveTextContent('You archived this document.')
+        expect(within(region).queryByText('Your version')).not.toBeInTheDocument()
+        expect(within(region).queryByRole('button', { name: 'Keep mine as a new document' })).not.toBeInTheDocument()
+        expect(within(region).getByRole('button', { name: 'Keep theirs' })).toBeInTheDocument()
+        expect(screen.getByRole('button', { name: 'Archive document' })).toBeDisabled()
+
+        await user.click(within(region).getByRole('button', { name: 'Archive anyway' }))
+        await waitFor(() => expect(deletes).toEqual(['"2"', '"5"']))
+        await waitFor(() => expect(sync.documents).toEqual([]))
+        expect(await screen.findByRole('button', { name: 'New document' })).toBeInTheDocument()
+    })
+})
+
 describe('a document\'s project (LAM-138)', () => {
     it('the Project picker moves it to another project and to team-wide', async () => {
         const puts = await openDocument({ content: 'Hello' }, { project_id: 'p-1' })

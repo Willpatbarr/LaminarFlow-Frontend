@@ -208,7 +208,7 @@ describe('the reactive store', () => {
         expect(documentById(created.id)?.id).toBe('d-9')
         expect(sync.tickets).toEqual([ticket()])
 
-        expect(await archiveDocument('d-1')).toBe(true)
+        expect(await archiveDocument('d-1')).toMatchObject({ id: 'd-1' })
         await settled(() => expect(sync.outbox).toEqual([]))
         expect(sync.documents.map((d) => d.id)).toEqual(['d-9'])
     })

@@ -323,7 +323,8 @@ API answer as `network`.
   nothing in that ticket's queue is waiting for a person (`rebuild` in the
   engine); once the archive, or an edit ahead of it, is `failed` or `conflict`,
   the row is shown again so the page can say so, and `archiveOnHold(id)` tells a
-  list the row is there for that reason. Nothing more can be queued on it.
+  list the row is there for that reason (`documentArchiveOnHold(id)` for a
+  document). Nothing more can be queued on it.
 - **Pending indicator** in the side nav foot (`pendingSummary()`); logout asks
   first when `unsyncedCount() > 0`. `failed` entries read "needs attention",
   `conflict` entries "need a decision" (`reason: 'decision'`, a blue dot), worded
