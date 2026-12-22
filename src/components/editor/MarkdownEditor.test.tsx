@@ -3,6 +3,7 @@ import type { Editor } from '@tiptap/core'
 import { createSignal } from 'solid-js'
 import { describe, expect, it, vi } from 'vitest'
 
+import { anchorOfSelection } from '../../features/review/anchor'
 import { MarkdownEditor } from './MarkdownEditor'
 import type { ImageUpload } from './images'
 import { setEditorLinks, titlesChanged, type LinkTarget } from './internalLinks'
@@ -690,5 +691,38 @@ describe('plain text that starts like a block (LFW-66)', () => {
 
     it.each(['#hashtag', '-5 degrees', '1.5 hours', '-- so be it', 'a - b # c 1. d', '= x'])('leaves "%s" as it is', async (text) => {
         expect((await saved([paragraph(text)])).markdown).toBe(text)
+    })
+})
+
+describe('code blocks that show a code fence (LFW-117)', () => {
+    it.each([
+        ['a plain block', 'How to write a code block:\n\n````\n```\nprint("hi")\n```\n````\n\nThe end.'],
+        ['a block with a language', '````markdown\n```js\nconsole.log(1)\n```\n````\n\nAfter para'],
+        ['a longer fence inside', '`````\n````\n```\nx\n```\n````\n`````\n\nafter'],
+        ['a block in a list item', '- item\n  ````\n  ```\n  x\n  ```\n  ````\n\nafter'],
+    ])('keeps the outer fence longer than the one in it: %s', async (_name, markdown) => {
+        const onChange = vi.fn()
+        const editor = await mount(markdown, { onChange })
+        editor.chain().focus('end').insertContent('x').run()
+        expect(onChange).toHaveBeenLastCalledWith(`${markdown}x`)
+    })
+
+    it('uses a longer fence when a fence is typed into a block', async () => {
+        const editor = await mount('```\nx\n```\n\nafter')
+        editor.view.dispatch(editor.state.tr.insertText('```\n', 1))
+        expect(editor.getMarkdown()).toBe('````\n```\nx\n````\n\nafter')
+    })
+
+    it('writes the same fence with a selection marker inside the backticks', async () => {
+        const markdown = '````\n```\nx\n```\n````\n\nafter'
+        const editor = await mount(markdown)
+        editor.commands.setTextSelection({ from: 2, to: 6 })
+        expect(anchorOfSelection(editor, markdown)).toEqual({ ok: true, start: 6, end: 10, text: '``\nx' })
+    })
+
+    it('keeps a three-backtick fence around shorter runs and an empty block', async () => {
+        const markdown = '```\na `b` ``c``\n```\n\n```js\n\n```\n\nafter'
+        const editor = await mount(markdown)
+        expect(editor.getMarkdown()).toBe(markdown)
     })
 })

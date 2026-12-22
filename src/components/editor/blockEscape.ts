@@ -4,10 +4,12 @@ import StarterKit from '@tiptap/starter-kit'
 /*
 ┌─ components/editor ─────────────────────────────
 │  plain text that looks like a heading or list stays text when saved (LFW-66),
-│  and a line break is saved the way it was written (LFW-94)
+│  a line break is saved the way it was written (LFW-94),
+│  and a code block's fence is longer than any in its code (LFW-117)
 ├─ out ───────────────────────────────────────────
-│      TextKit            the StarterKit, with a paragraph that saves escaped
-│                         and a line break that keeps its form
+│      TextKit            the StarterKit, with a paragraph that saves escaped,
+│                         a line break that keeps its form and a code block
+│                         that its own code cannot end
 │      escapeBlockStarts  a paragraph's Markdown with its block markers escaped
 ├─ example ───────────────────────────────────────
 │      escapeBlockStarts('# not a heading')  →  '\\# not a heading'
@@ -41,6 +43,14 @@ export function escapeBlockStarts(markdown: string): string {
         .join('\n')
 }
 
+/** How many backticks a code block's fence needs beyond the usual three to be
+ *  longer than every run of them in its code. */
+function extraFence(node: JSONContent): string {
+    const code = (node.content ?? []).map((child) => child.text ?? '').join('').replace(MARKERS, '')
+    const longest = Math.max(0, ...(code.match(/`+/g) ?? []).map((run) => run.length))
+    return '`'.repeat(Math.max(0, longest - 2))
+}
+
 export const TextKit = StarterKit.extend({
     addExtensions() {
         return (this.parent?.() ?? []).map((extension) => {
@@ -48,6 +58,15 @@ export const TextKit = StarterKit.extend({
                 return extension.extend({
                     renderMarkdown(node, helpers, context) {
                         return escapeBlockStarts(this.parent?.(node, helpers, context) ?? '')
+                    },
+                })
+            }
+            // Always written with three backticks, which a ``` line in the code closed.
+            if (extension.name === 'codeBlock') {
+                return extension.extend({
+                    renderMarkdown(node, helpers, context) {
+                        const extra = extraFence(node)
+                        return `${extra}${this.parent?.(node, helpers, context) ?? ''}${extra}`
                     },
                 })
             }
