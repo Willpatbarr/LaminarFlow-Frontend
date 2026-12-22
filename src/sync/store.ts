@@ -113,7 +113,7 @@ import { identifierOf, isTempId } from './types'
 ╚═══════════════════════════════════════════════════════════════════════════════════════
 */
 // A mirror, not a second source of truth: every array here is a read of
-// IndexedDB taken after the engine reported a change. Nothing writes this store
+// IndexedDB taken after the engine (or another tab's) reported a change. Nothing writes this store
 // except `refresh` below, so it cannot disagree with the database for longer
 // than one read takes.
 
@@ -380,6 +380,13 @@ function watchSavedViews(engine: SyncEngine, timer: Timer, visibility: Visibilit
     }
 }
 
+// The account's other tabs in this browser, which share its database but not this
+// mirror of it. Each tells the others when it has written, so an edit queued in one is
+// on screen in the rest before the next is made on top of it (LFW-86). Needs no network.
+function otherTabs(name: string): BroadcastChannel | null {
+    return typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel(name)
+}
+
 /** Opens the local database for `accountId` and starts syncing. A database
  *  left behind by a different account is emptied first. */
 export function startSync(accountId: string, options: StartOptions = {}): Promise<void> {
@@ -387,7 +394,8 @@ export function startSync(accountId: string, options: StartOptions = {}): Promis
         if (current?.accountId === accountId) return
         await halt()
 
-        const db = await openSyncDb(options.dbName ?? DB_NAME)
+        const dbName = options.dbName ?? DB_NAME
+        const db = await openSyncDb(dbName)
         if ((await db.getMeta<string>(META_ACCOUNT)) !== accountId) {
             await db.clear()
             forgetDashboards(accountId)
@@ -449,17 +457,20 @@ export function startSync(accountId: string, options: StartOptions = {}): Promis
         const visibility = socketOptions.visibility ?? browserVisibility
         const stopWatching = watchSavedViews(engine, options.timer ?? systemTimer, visibility)
         const started: Running = { accountId, db, engine, socket, api, connectivity, off: () => {} }
+        const tabs = otherTabs(`${dbName}-${accountId}`)
         const unsubscribe = engine.subscribe((change) => {
             // A 401 anywhere (a send, a list) parks the engine; a socket opened
             // now would be refused too. `resume()` brings it back.
             socket.setPaused(engine.status().paused)
             void refresh(started, change)
+            tabs?.postMessage(change)
             // A row made here may have its real id now: the dashboard's waiting edits may go.
             publishDashboardSignal({ type: 'other' })
         })
         started.off = () => {
             stopWatching()
             unsubscribe()
+            tabs?.close()
         }
         current = started
 
@@ -473,6 +484,8 @@ export function startSync(accountId: string, options: StartOptions = {}): Promis
             draft.pick = pick
             draft.aliases = aliases
         })
+        // Not `engine.subscribe`'s listener: hearing of a write is not one to pass on.
+        if (tabs) tabs.onmessage = (event: MessageEvent<SyncChange>) => void refresh(started, event.data)
         // What is already on disk is shown before the server is asked.
         await refresh(started, {})
         engine.start()
