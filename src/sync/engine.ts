@@ -77,9 +77,10 @@ import {
 // cannot be lost by a refresh and a refresh cannot be lost by an edit.
 //
 // ONE WORKER. Hydration and sending both happen inside a single loop (`pass`),
-// one request at a time. They therefore never overlap, and that is what makes
-// "this ticket is missing from the server's list, remove it" safe: no create
-// can be answered between the list being read and being applied.
+// one send at a time. While the lists are on the wire, creates and edits still
+// go out (LFW-95: a big workspace is slow to list), and every row they land on is
+// noted in `landed`: an older list neither overwrites nor removes those. Archives
+// and restores wait for the list to be applied, so it cannot undo them.
 //
 // REMOTE EVENTS (LAM-68) go through that same worker. `applyRemote` only queues;
 // the worker applies the queue between requests and after a hydration, never
@@ -1054,12 +1055,25 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
     }
 
     // The server's complete list of one entity.
-    async function applyList(tx: SyncTx, entity: EntityName, list: { id: string }[], dirty: Set<string>) {
+    async function applyList(tx: SyncTx, entity: EntityName, list: { id: string; version: number }[], dirty: Set<string>) {
         const { rows, server: copies } = tables(tx, entity)
         const listed = new Set<string>()
-        const owned = rulesFor(entity).owned
+        const { owned, unversioned, relist } = rulesFor(entity)
         for (const row of list) {
             listed.add(row.id)
+            if (landed.has(row.id)) {
+                const held = await copies.get(row.id)
+                // Nothing newer than what our own write was answered with.
+                if (held && (unversioned || row.version <= held.version)) {
+                    if (relist) {
+                        const next = relist(row, held, landed.get(row.id))
+                        await copies.put(next)
+                        if (!dirty.has(row.id)) await rows.put(next)
+                    }
+                    continue
+                }
+                if (!held && row.version <= (buried.get(row.id) ?? 0)) continue
+            }
             await copies.put(row)
             if (!dirty.has(row.id)) await rows.put(row)
             else if (owned) await keepOwned(rows, row, owned)
@@ -1070,21 +1084,46 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
         // archive (409).
         const known = [...(await copies.all()), ...(await rows.all())]
         for (const row of known) {
-            if (listed.has(row.id) || dirty.has(row.id)) continue
+            if (listed.has(row.id) || dirty.has(row.id) || landed.has(row.id)) continue
             await copies.delete(row.id)
             await rows.delete(row.id)
         }
     }
 
+    // The rows our own sends reached while the lists of this hydration were on the
+    // wire, by real id, each with the server's copy from before the first of them.
+    const landed = new Map<string, EntityRows[EntityName] | undefined>()
+
+    // Wakes `sendUntil` when there may be something new to send.
+    let poke = () => {}
+
+    // Sends what may go before the lists are applied, until they are all in.
+    async function sendUntil(listing: Promise<unknown>) {
+        let listed = false
+        const over = () => {
+            listed = true
+        }
+        const done = listing.then(over, over)
+        while (!listed && isRunning()) {
+            const poked = new Promise<void>((resolve) => (poke = resolve))
+            if (await sendNext(true)) continue
+            scheduleWake()
+            await Promise.race([done, poked])
+        }
+    }
+
     async function runHydration() {
         hydrateWanted = false
+        landed.clear()
         hydration = 'running'
         notify()
 
         let applied = false
         try {
             const renamesBefore = renameCount
-            const server = await Promise.race([remote.listEverything(), halted])
+            const listing = Promise.race([remote.listEverything(), halted])
+            await sendUntil(listing)
+            const server = await listing
             if (!server || !isRunning()) return
             // A team or project renamed while this list was on the wire would come back
             // under its old name: there is no version to tell the two apart (LAM-149).
@@ -1117,6 +1156,7 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
                 hydrateFailures += 1
                 hydrateRetryAt = timer.now() + delay(hydrateFailures)
             }
+            landed.clear()
             hydration = applied ? 'done' : 'failed'
             const waiters = hydrateWaiters
             hydrateWaiters = []
@@ -1588,7 +1628,8 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
     // pending, and not waiting out a backoff. Marked in flight inside the same
     // transaction that chose it, so a concurrent edit either lands before it is
     // chosen or sees that it is on the wire.
-    function pickNext(): Promise<OutboxEntry | null> {
+    // `listing`: the lists of a hydration are on the wire (see ONE WORKER).
+    function pickNext(listing: boolean): Promise<OutboxEntry | null> {
         return db.write(async (tx) => {
             const now = timer.now()
             decidedAt = now
@@ -1597,6 +1638,7 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
                 if (headSeen.has(head.entity_id)) continue
                 headSeen.add(head.entity_id)
                 if (head.state !== 'pending') continue
+                if (listing && (head.kind === 'archive' || head.kind === 'unarchive')) continue
                 if ((waits.get(head.id) ?? 0) > now) continue
                 // A ticket that names a label, epic, sprint or milestone the
                 // server has not heard of yet waits for that create, which was
@@ -1639,9 +1681,11 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
     // since passed it (see scheduleWake).
     let decidedAt = Number.NEGATIVE_INFINITY
 
-    const canSend = () => {
+    // Another hydration asked for during one does not hold the sends: they go
+    // out during that one as well.
+    const canSend = (listing: boolean) => {
         decidedAt = timer.now()
-        return isRunning() && !paused && !hydrateWanted && connectivity.isOnline() && decidedAt >= networkRetryAt
+        return isRunning() && !paused && (listing || !hydrateWanted) && connectivity.isOnline() && decidedAt >= networkRetryAt
     }
 
     // A new engine means a session that works: whatever an earlier run parked
@@ -1654,6 +1698,31 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
         server: (id: string) => db.write((tx) => tables(tx, entity).server.get(id)),
         rows: () => db.write((tx) => tables(tx, entity).rows.all()),
     })
+
+    // Sends the next entry that may go and stores its answer. False when there is
+    // none, or the engine stopped.
+    async function sendNext(listing: boolean): Promise<boolean> {
+        if (!canSend(listing)) return false
+        const entry = await pickNext(listing)
+        if (!entry) return false
+        try {
+            const context = sendContext(entry.entity)
+            const before = listing ? await context.server(entry.entity_id) : undefined
+            const outcome = await Promise.race([remote.send(entry, context), halted])
+            // Stopped while it was on the wire: the answer is not recorded.
+            // The entry stays pending, exactly as if the response was lost.
+            if (!outcome || !isRunning()) return false
+            const change = await settle(entry, outcome)
+            const row = outcome.type === 'ok' ? outcome.row : outcome.type === 'conflict' ? outcome.conflict.current : null
+            if (listing && row && !landed.has(row.id)) landed.set(row.id, before)
+            inFlight = null
+            notify(change)
+            return true
+        } finally {
+            // Also on the early return and on a throw.
+            inFlight = null
+        }
+    }
 
     async function pass() {
         if (unparkWanted) {
@@ -1668,23 +1737,7 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
         // by being offline, only by a request actually on the wire.
         await applyQueuedEvents()
 
-        while (canSend()) {
-            const entry = await pickNext()
-            if (!entry) break
-            try {
-                const outcome = await Promise.race([remote.send(entry, sendContext(entry.entity)), halted])
-                // Stopped while it was on the wire: the answer is not recorded.
-                // The entry stays pending, exactly as if the response was lost.
-                if (!outcome || !isRunning()) return
-                const change = await settle(entry, outcome)
-                inFlight = null
-                notify(change)
-                await applyQueuedEvents()
-            } finally {
-                // Also on the early return and on a throw.
-                inFlight = null
-            }
-        }
+        while (await sendNext(false)) await applyQueuedEvents()
         scheduleWake()
     }
 
@@ -1694,6 +1747,7 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
         if (!isRunning()) return
         if (working) {
             again = true
+            poke()
             return
         }
         working = (async () => {

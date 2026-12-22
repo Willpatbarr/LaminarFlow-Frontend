@@ -1,6 +1,6 @@
 import type { components } from '@/api/schema'
 
-import { answer, isNullableString, isString, listAll, PAGE_SIZE, type Codec, type RemoteEvent, type SyncApi } from '../http'
+import { answer, isNullableString, isString, listAll, listEach, PAGE_SIZE, type Codec, type RemoteEvent, type SyncApi } from '../http'
 import type {
     Epic,
     EpicFields,
@@ -149,14 +149,11 @@ const codecOf = <Row extends { version: number }>(row: (body: never) => Row): Co
 export const epicEntity = writable<'epic'>(
     'epic',
     (row): EpicFields => ({ name: row.name, description: row.description }),
-    async (api) => {
-        const out: Epic[] = []
-        for (const project of await eachProject(api)) {
+    async (api) =>
+        listEach(await eachProject(api), async (project) => {
             const listed = await listAll(() => api.POST('/api/v1/epics/list', { body: { project_id: project.id } }))
-            out.push(...listed.map(toEpic))
-        }
-        return out
-    },
+            return listed.map(toEpic)
+        }),
     readEpic,
     async (api, entry) => {
         const codec = codecOf(toEpic)
@@ -174,14 +171,11 @@ export const epicEntity = writable<'epic'>(
 export const sprintEntity = writable<'sprint'>(
     'sprint',
     (row): SprintFields => ({ name: row.name, start_date: row.start_date, end_date: row.end_date }),
-    async (api) => {
-        const out: Sprint[] = []
-        for (const project of await eachProject(api)) {
+    async (api) =>
+        listEach(await eachProject(api), async (project) => {
             const listed = await listAll(() => api.POST('/api/v1/sprints/list', { body: { project_id: project.id } }))
-            out.push(...listed.map(toSprint))
-        }
-        return out
-    },
+            return listed.map(toSprint)
+        }),
     readSprint,
     async (api, entry) => {
         const codec = codecOf(toSprint)
@@ -207,14 +201,11 @@ export const sprintEntity = writable<'sprint'>(
 export const milestoneEntity = writable<'milestone'>(
     'milestone',
     (row): MilestoneFields => ({ name: row.name, description: row.description, target_date: row.target_date }),
-    async (api) => {
-        const out: Milestone[] = []
-        for (const project of await eachProject(api)) {
+    async (api) =>
+        listEach(await eachProject(api), async (project) => {
             const listed = await listAll(() => api.POST('/api/v1/milestones/list', { body: { project_id: project.id } }))
-            out.push(...listed.map(toMilestone))
-        }
-        return out
-    },
+            return listed.map(toMilestone)
+        }),
     readMilestone,
     async (api, entry) => {
         const codec = codecOf(toMilestone)

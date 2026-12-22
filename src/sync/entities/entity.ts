@@ -64,6 +64,11 @@ export type EntityRules<N extends EntityName> = {
      *  sprints), the held row's value is kept. */
     carry?(incoming: Row<N>, known: Row<N>): Row<N>
 
+    /** Optional: `held`, the server's copy after our own write landed while the
+     *  lists were being read, with what only a list can tell taken from `listed`.
+     *  `before` is the copy from before that write. Default: `held` as it is. */
+    relist?(listed: Row<N>, held: Row<N>, before: Row<N> | undefined): Row<N>
+
     /** Optional: `row` (the one on screen, with unsent changes) with the fields
      *  only the server writes taken from `server`, its copy. Hydration and the
      *  change feed otherwise leave a row with unsent changes exactly as it is. */
@@ -143,6 +148,7 @@ export type LooseRules = {
     restore(archived: any, stamp: Stamp): any
     copyOf(row: any): any
     carry?(incoming: any, known: any): any
+    relist?(listed: any, held: any, before: any): any
     owned?(row: any, server: any): any
     clash?(current: any, was: Record<string, unknown>): string[]
     merge?(mine: any, current: any, was: Record<string, unknown>): any

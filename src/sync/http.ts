@@ -10,7 +10,7 @@ import type { EntryError, EntryKind } from './types'
 │  what every entity's HTTP calls share: paging, the outcome of a send, If-Match
 ├─ out ───────────────────────────────────────────
 │      SyncApi, Outcome, ListFailure
-│      listAll, answer, ifMatch, toError, parseEvent, isString, isNullableString
+│      listAll, listEach, answer, ifMatch, toError, parseEvent, isString, isNullableString
 ├─ example ───────────────────────────────────────
 │      PUT answered 409 {code:"ticket_conflict", current:{…}}  →  { type: 'conflict', conflict }
 */
@@ -102,6 +102,31 @@ export async function listAll<Item>(fetchPage: (cursor: string | undefined) => P
         if (!page.data.has_more || !page.data.next_cursor) return items
         cursor = page.data.next_cursor
     }
+}
+
+// A browser opens about six connections to one server: one stays free, so an
+// edit sent while the lists are read does not queue behind them (LFW-95).
+const AT_ONCE = 5
+
+/** `list` for each of `parents` (the endpoints that take one project answer
+ *  only for it), a few at a time, the rows in the order of `parents`. The first
+ *  failure is thrown and nothing more is asked for. */
+export async function listEach<Parent, Row>(parents: Parent[], list: (parent: Parent) => Promise<Row[]>): Promise<Row[]> {
+    const found: Row[][] = []
+    let next = 0
+    const reader = async () => {
+        while (next < parents.length) {
+            const index = next++
+            try {
+                found[index] = await list(parents[index])
+            } catch (error) {
+                next = parents.length
+                throw error
+            }
+        }
+    }
+    await Promise.all(Array.from({ length: AT_ONCE }, reader))
+    return found.flat()
 }
 
 type Raw = { data?: unknown; error?: unknown; response: Response }
