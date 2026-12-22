@@ -35,6 +35,19 @@ function show(options: Shown = {}) {
 
 const field = (id: string, label: string) => ({ id, label }) as AspectField
 
+// A document's 409 names nobody, so the panel says so in the ticket panel's words (LFW-77).
+describe('who changed the document', () => {
+    it.each([
+        ['edited', false],
+        ['archived', true],
+    ])('says someone else %s it', (verb, archived) => {
+        show({ mine: { title: 'Mine' }, archived })
+        expect(screen.getByRole('region', { name: 'This document needs a decision' })).toHaveTextContent(
+            `Someone else ${verb} this document just now.`,
+        )
+    })
+})
+
 describe('"Keep theirs" on a document', () => {
     it('asks first, names what is lost and how to keep it, and Cancel keeps it', async () => {
         const onKeepTheirs = show({ mine: { body: { content: 'Hello MINE' } }, theirs: { body: { content: 'Theirs' } } })
