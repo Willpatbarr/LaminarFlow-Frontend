@@ -1087,6 +1087,9 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
             if (listed.has(row.id) || dirty.has(row.id) || landed.has(row.id)) continue
             await copies.delete(row.id)
             await rows.delete(row.id)
+            // Its `<name>.deleted` was missed (this device was offline): the tickets,
+            // and what is queued for them, let go of it here instead (LFW-97).
+            if (entity in RELEASES) await release(tx, entity as keyof typeof RELEASES, row.id)
         }
     }
 
@@ -1289,7 +1292,11 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
             if (entry.entity !== 'ticket') continue
             if (entry.kind === 'update' || entry.kind === 'create') {
                 const cleared = clear(entry.payload as never, gone)
-                if (cleared !== entry.payload) await tx.outbox.put({ ...entry, payload: cleared } as OutboxEntry)
+                if (cleared === entry.payload) continue
+                // A refused entry is worth sending again once its payload has changed,
+                // as in `update`: the id that just left may be what it was refused for.
+                const again = entry.state === 'failed' ? { state: 'pending', attempts: 0, error: null } : {}
+                await tx.outbox.put({ ...entry, ...again, payload: cleared } as OutboxEntry)
             } else if (entry.kind === 'unarchive') {
                 const cleared = clear(entry.payload, gone)
                 if (cleared !== entry.payload) await tx.outbox.put({ ...entry, payload: cleared } as OutboxEntry)
