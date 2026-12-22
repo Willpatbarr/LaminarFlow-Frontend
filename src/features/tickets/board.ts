@@ -10,6 +10,7 @@ import type { Board, BoardColumn, Status, Ticket } from '@/sync'
 │      dropIndex(boxes, y)                  the slot a pointer at `y` is over: top half before a card, bottom half after
 │      positionAt(others, index)            the position for a card dropped at `index`
 │      moveColumn · setVisible · renameColumn · withStatusIn   a board's columns, edited
+│      columnsAfterStatusRename             the columns once a status has a new name
 │      columnOfStatus, lookStatus, inOrder
 ├─ example ───────────────────────────────────────
 │      positionAt([{position: 1024}, {position: 2048}], 1)  →  1536
@@ -101,6 +102,13 @@ export function renameColumn(columns: BoardColumn[], id: string, name: string): 
     const column = columns.find((candidate) => candidate.id === id)
     if (!column || text === '' || text === column.name) return null
     return columns.map((candidate) => (candidate.id === id ? { ...candidate, name: text } : candidate))
+}
+
+/** The columns after `status` (as it was) is renamed to `name`: the column that holds it
+ *  and still has its name takes the new one; a column renamed by hand keeps its own (LFW-64). */
+export function columnsAfterStatusRename(columns: BoardColumn[], status: Pick<Status, 'id' | 'name'>, name: string): BoardColumn[] | null {
+    const column = columns.find((candidate) => candidate.status_ids.includes(status.id) && candidate.name === status.name)
+    return column ? renameColumn(columns, column.id, name) : null
 }
 
 export function setVisible(columns: BoardColumn[], id: string, visible: boolean): BoardColumn[] | null {

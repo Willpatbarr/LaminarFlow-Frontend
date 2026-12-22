@@ -90,6 +90,59 @@ it('renames a status when the field is left, and sends the new name', async () =
     await waitFor(() => expect(body).toMatchObject({ name: 'Backlog' }))
 })
 
+describe('a rename and the board columns (LFW-64)', () => {
+    const done = { ...TEAM.statuses[2], name: 'Finished' }
+
+    // Renames "Done" with `board` loaded; `columnBodies` collects the column writes.
+    async function renameDone(board: typeof BOARD) {
+        const user = userEvent.setup()
+        const columnBodies: unknown[] = []
+        let renamed = false
+        let server = board
+        await openApp(SETTINGS, {
+            ...listRoutes([ticket({ id: 't-1', status_id: 's-doing' })], [], [board]),
+            [`PUT ${BASE}/s-done`]: () => {
+                renamed = true
+                return ok(done)
+            },
+            'PUT /api/v1/boards/b-1/columns/c-done': async (request) => {
+                const body = (await bodyOf(request)) as { name: string }
+                columnBodies.push(body)
+                server = { ...server, columns: server.columns.map((column) => (column.id === 'c-done' ? { ...column, name: body.name } : column)) }
+                return ok(server.columns[2])
+            },
+            'GET /api/v1/boards/b-1': () => ok(server),
+        })
+        const field = await screen.findByLabelText('Name of Done')
+        await user.clear(field)
+        await user.type(field, 'Finished{Enter}')
+        await waitFor(() => expect(renamed).toBe(true))
+
+        // What the board calls the column, as the delete dialog says it.
+        await user.click(screen.getByRole('button', { name: 'Delete In Progress' }))
+        const dialog = await screen.findByRole('dialog', { name: /Delete .In Progress./ })
+        await user.selectOptions(within(dialog).getByLabelText('Move tickets to'), 'Finished')
+        return { columnBodies, dialog }
+    }
+
+    it('renames the column that still has its status\'s name', async () => {
+        const { columnBodies, dialog } = await renameDone(BOARD)
+
+        await waitFor(() => expect(dialog).toHaveTextContent('the “Finished” column'))
+        await waitFor(() => expect(columnBodies).toEqual([{ name: 'Finished', is_visible: true }]))
+    })
+
+    it('leaves a column that was renamed by hand', async () => {
+        const { columnBodies, dialog } = await renameDone({
+            ...BOARD,
+            columns: BOARD.columns.map((column) => (column.id === 'c-done' ? { ...column, name: 'Shipped' } : column)),
+        })
+
+        expect(dialog).toHaveTextContent('the “Shipped” column')
+        expect(columnBodies).toEqual([])
+    })
+})
+
 it('moves a status down with its button, as one reorder of the whole team', async () => {
     const user = userEvent.setup()
     let order: unknown
