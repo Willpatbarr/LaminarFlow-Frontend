@@ -1,7 +1,7 @@
 import { createEffect, createMemo, createSignal, onCleanup, untrack } from 'solid-js'
 
 import type { Result } from '@/features/aspects/api'
-import { isTempId, onLinkEvent, resolveId, type LinkEvent } from '@/sync'
+import { isTempId, onBackLive, onLinkEvent, resolveId, type LinkEvent } from '@/sync'
 
 /*
 ┌─ links ─────────────────────────────────────────
@@ -13,8 +13,9 @@ import { isTempId, onLinkEvent, resolveId, type LinkEvent } from '@/sync'
 // `owner` is the ticket or document the list belongs to (an id from the URL,
 // possibly a temporary one). Nothing is asked until the server has the owner:
 // a row made offline has no links to list. The list is asked for on opening,
-// when a link event for this owner arrives, and when the tab is shown again; the
-// answer replaces whatever was held.
+// when a link event for this owner arrives, when the tab is shown again, and when
+// the connection returns (events missed meanwhile are not replayed); the answer
+// replaces whatever was held.
 //
 // A write shows at once and is then sent: `add` / `remove` lay the change over
 // the last list the server gave, and take it off again when the answer comes
@@ -76,6 +77,8 @@ export function createLinkFeed<T extends Item>(options: FeedOptions<T>) {
             })
         },
     )
+
+    onBackLive(() => void reload())
 
     const items = createMemo(() => {
         const gone = removed()
