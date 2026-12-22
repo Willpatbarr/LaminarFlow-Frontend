@@ -384,10 +384,12 @@ describe('an archive that collided with an edit', () => {
 })
 
 describe('an inline edit in the list that lost to someone else\'s', () => {
-    async function conflictedInList() {
+    async function conflictedInList(
+        first = () => conflictResponse('ticket_conflict', theirs({ description: 'Old words' })),
+    ) {
         await openConflicted(
             [
-                () => conflictResponse('ticket_conflict', theirs({ description: 'Old words' })),
+                first,
                 () => ok(ticket({ title: 'Mine', version: 6, updated_by: ME })),
             ],
             { url: '/tickets' },
@@ -418,6 +420,27 @@ describe('an inline edit in the list that lost to someone else\'s', () => {
         await waitFor(() => expect(screen.queryByRole('region', { name: 'This ticket needs a decision' })).not.toBeInTheDocument())
         expect(screen.getByRole('button', { name: 'Edit Mine' })).toBeEnabled()
         await waitFor(() => expect(sync.outbox).toEqual([]))
+    })
+
+    it('"Discard my change" on an archived ticket asks first, then drops the change and the row (LFW-83)', async () => {
+        const user = await conflictedInList(() =>
+            conflictResponse('ticket_archived', theirs({ description: 'Old words' })),
+        )
+        const region = await panel()
+
+        await user.click(within(region).getByRole('button', { name: 'Discard my change' }))
+        // The dialog covers the list, so the pointer leaves the rows and the frozen
+        // list lets go (LAM-145; it checks every half second). The question must
+        // survive the rows being placed again.
+        await user.hover(await screen.findByRole('dialog', { name: 'Set your version aside?' }))
+        await new Promise((resolve) => setTimeout(resolve, 700))
+        const dialog = screen.getByRole('dialog', { name: 'Set your version aside?' })
+        expect(sync.outbox).toHaveLength(1)
+        await user.click(within(dialog).getByRole('button', { name: 'Discard my change' }))
+
+        await waitFor(() => expect(sync.outbox).toEqual([]))
+        expect(screen.queryByRole('region', { name: 'This ticket needs a decision' })).not.toBeInTheDocument()
+        expect(sync.tickets).toEqual([])
     })
 })
 
