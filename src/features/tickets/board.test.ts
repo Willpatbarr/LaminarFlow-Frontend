@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { BoardColumn, Ticket } from '@/sync'
 
-import { cardsOf, dropIndex, inOrder, moveColumn, positionAt, renameColumn, setVisible, shownNames, statusFor, suggestedColumn, unmappedStatuses, withStatusIn } from './board'
+import { cardsOf, columnsAfterStatusRename, dropIndex, inOrder, moveColumn, positionAt, renameColumn, setVisible, shownNames, statusFor, suggestedColumn, unmappedStatuses, withStatusIn } from './board'
 
 const col = (id: string, position: number, status_ids: string[], extra: Partial<BoardColumn> = {}): BoardColumn => ({
     id,
@@ -110,6 +110,13 @@ describe('editing columns', () => {
         expect(renameColumn(columns, 'a', '  Backlog ')?.[0].name).toBe('Backlog')
         expect(renameColumn(columns, 'a', '   ')).toBeNull()
         expect(renameColumn(columns, 'a', 'a')).toBeNull()
+    })
+
+    it('a status rename renames the column that holds it under its name, and no other (LFW-64)', () => {
+        const named = [col('a', 1, ['s1', 's2'], { name: 'Done' }), col('b', 2, ['s3'], { name: 'Shipped' })]
+        expect(columnsAfterStatusRename(named, { id: 's1', name: 'Done' }, 'Finished')?.map((c) => c.name)).toEqual(['Finished', 'Shipped'])
+        expect(columnsAfterStatusRename(named, { id: 's2', name: 'Released' }, 'Out')).toBeNull()
+        expect(columnsAfterStatusRename(named, { id: 's3', name: 'Done' }, 'Finished')).toBeNull()
     })
 
     it('hides and shows', () => {

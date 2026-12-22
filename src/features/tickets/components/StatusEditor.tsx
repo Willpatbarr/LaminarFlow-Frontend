@@ -17,11 +17,12 @@ import {
     statusesForTeam,
     statusHead,
     sync,
+    updateBoard,
     updateStatus,
     type Status,
 } from '@/sync'
 
-import { columnOfStatus } from '../board'
+import { columnOfStatus, columnsAfterStatusRename } from '../board'
 import { COLOURS, hueFor, isStarted } from '../statusLook'
 import { nameCount, overMessage } from '../limits'
 import { Icon } from '@/components/ui/icons/Icon'
@@ -156,6 +157,17 @@ export function StatusEditor(props: StatusEditorProps) {
     )
 }
 
+// The server stores a column's name apart from its status's, so the boards' columns
+// that follow the status are renamed with it (LFW-64).
+async function rename(status: Status, name: string) {
+    const was = { id: status.id, name: status.name }
+    if (!(await updateStatus(was.id, { name })) || !can('ticket:write')) return
+    for (const board of sync.boards) {
+        const columns = columnsAfterStatusRename(board.columns, was, name)
+        if (columns) await updateBoard(board.id, { columns })
+    }
+}
+
 type StatusRowProps = {
     status: Status
     first: boolean
@@ -186,7 +198,7 @@ function StatusRow(props: StatusRowProps) {
         const text = draft()?.trim()
         setDraft(null)
         if (text && text !== props.status.name && !overMessage('Name', nameCount(text))) {
-            void updateStatus(props.status.id, { name: text })
+            void rename(props.status, text)
         }
     }
 
