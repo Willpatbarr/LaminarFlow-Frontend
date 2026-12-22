@@ -64,6 +64,9 @@ export type EditorLinks = {
     /** Everything that can be linked, for the list that `@` and `[[` open.
      *  Reads reactive state: the list follows the store while it is open. */
     targets: () => LinkTarget[]
+    /** The target as it may be written into a text: under its real id, or null
+     *  while it only has a temporary one, which no other device knows. */
+    linkable: (ref: LinkRef) => LinkRef | null
 }
 
 const [links, setLinks] = createSignal<EditorLinks | null>(null)

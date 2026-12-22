@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@solidjs/testing-library'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { connectSyncToSession, wipeLocalData } from '@/sync'
+import { connectSyncToSession, createTicket, resolveId, wipeLocalData } from '@/sync'
 import { publishLinkFrame } from '@/sync/linkEvents'
 import { doc, docBody, listRoutes, ticket } from '@/sync/testing/harness'
 import { openApp, startAnonymous } from '@/testing/app'
@@ -227,5 +227,44 @@ describe('publishLinkFrame', () => {
         publishLinkFrame({ type: 'ticket.document_unlinked', ticket_id: 't', document_id: 'd' })
         off()
         expect(heard).toEqual([{ linked: false, ticketId: 't', documentId: 'd' }])
+    })
+})
+
+describe('A pasted address of a ticket made on this device (LFW-85)', () => {
+    function paste(into: HTMLElement, text: string) {
+        const event = new Event('paste', { bubbles: true, cancelable: true })
+        Object.defineProperty(event, 'clipboardData', {
+            value: { getData: (type: string) => (type === 'text/plain' ? text : ''), types: ['text/plain'] },
+        })
+        into.dispatchEvent(event)
+    }
+
+    it('is its title and no link until the ticket has synced, then a chip to the real id', async () => {
+        let answer = () => {}
+        const sent = new Promise<void>((resolve) => (answer = resolve))
+        const { routes } = linkServer()
+        await openApp('/documents/d-1', {
+            ...routes,
+            'POST /api/v1/tickets': async () => {
+                await sent
+                return ok(ticket({ id: 't-real', title: 'Made offline' }), 201)
+            },
+        })
+        const editor = await screen.findByRole('textbox', { name: 'Document text' })
+        const made = await createTicket({ project_id: 'p-1', title: 'Made offline', description: '', status_id: null, assignee_id: null })
+        expect(made.id).toMatch(/^tmp_/)
+        const address = `${location.origin}/tickets/${made.id}`
+
+        paste(editor, address)
+        await waitFor(() => expect(editor).toHaveTextContent('Made offline'))
+        expect(editor.innerHTML).not.toContain('tmp_')
+        expect(within(editor).queryByRole('link')).not.toBeInTheDocument()
+
+        // The address copied before the sync still works after it.
+        answer()
+        await waitFor(() => expect(resolveId(made.id)).toBe('t-real'))
+        paste(editor, address)
+        expect(await within(editor).findByRole('link', { name: 'Made offline' })).toHaveAttribute('href', '/tickets/t-real')
+        expect(editor.innerHTML).not.toContain('tmp_')
     })
 })

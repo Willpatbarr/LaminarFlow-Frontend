@@ -2,7 +2,7 @@ import { createEffect, createRoot, onSettled } from 'solid-js'
 import { useNavigate } from '@solidjs/router'
 
 import { setEditorLinks, titlesChanged, type LinkRef, type LinkTarget } from '@/components/editor/internalLinks'
-import { documentById, isTempId, sync, ticketById } from '@/sync'
+import { documentById, isTempId, resolveId, sync, ticketById } from '@/sync'
 
 /*
 ┌─ links ─────────────────────────────────────────
@@ -12,6 +12,7 @@ import { documentById, isTempId, sync, ticketById } from '@/sync'
 │      useEditorLinks()   registers them with the editor while the shell is mounted
 │      titleOf(ref)       the target's current title, if the store has it
 │      candidates()       everything that can be linked
+│      linkable(ref)      the target under its real id, or null while it is unsent
 */
 // Offline-first: nothing here asks the server. A target that has not synced
 // has no title yet, and the chip falls back to the label written in the text.
@@ -38,6 +39,13 @@ export function candidates(): LinkTarget[] {
     return all.filter((target) => !isTempId(target.id))
 }
 
+/** A pasted address may hold a temporary id: the real one once the server has
+ *  answered, and until then nothing to link to, as in `candidates`. */
+export function linkable(ref: LinkRef): LinkRef | null {
+    const id = resolveId(ref.id)
+    return isTempId(id) ? null : { ...ref, id }
+}
+
 // Tells the chips on screen when a title they may show has changed. One
 // watcher for the app, not one per chip. Its compute is a key over every title.
 createRoot(() => {
@@ -53,7 +61,7 @@ createRoot(() => {
 export function useEditorLinks() {
     const navigate = useNavigate()
     onSettled(() => {
-        setEditorLinks({ titleOf, open: (route) => navigate(route), targets: candidates })
+        setEditorLinks({ titleOf, open: (route) => navigate(route), targets: candidates, linkable })
         return () => setEditorLinks(null)
     })
 }

@@ -135,7 +135,7 @@ describe('internal links as chips', () => {
         { kind: 'project', id: 'p-1', title: 'Atlas' },
     ]
     function register() {
-        setEditorLinks({ titleOf: (ref) => titles[`${ref.kind}/${ref.id}`], open, targets: () => targets })
+        setEditorLinks({ titleOf: (ref) => titles[`${ref.kind}/${ref.id}`], open, targets: () => targets, linkable: (ref) => ref })
     }
 
     it('draws an lf link as a chip with the target\'s current title, and stores it unchanged', async () => {

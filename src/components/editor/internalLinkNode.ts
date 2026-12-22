@@ -128,7 +128,12 @@ export const InternalLink = Node.create({
                         if (!text || /\s/.test(text)) return false
                         const ref = parseInternal(text)
                         if (!ref) return false
-                        insertChip(ref)
+                        const links = editorLinks()
+                        const target = links ? links.linkable(ref) : ref
+                        if (target) insertChip(target)
+                        // Not sent yet: its title as plain text. The address itself
+                        // would be stored as a link that is dead once it syncs (LFW-85).
+                        else editor.chain().focus().insertContent({ type: 'text', text: chipLabel(ref) }).run()
                         return true
                     },
                 },
