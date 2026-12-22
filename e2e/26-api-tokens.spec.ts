@@ -57,7 +57,7 @@ test('create a token, use it, revoke it', async ({ page, context, baseURL }) => 
     expect(stored).toBe(false)
 
     const row = page.getByRole('listitem').filter({ hasText: label })
-    await expect(row).toContainText('ticket:read')
+    await expect(row).toContainText('Tickets and content: read')
     await expect(row).toContainText('Last used Never')
 
     const used = await me(token)
