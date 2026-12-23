@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, onSettled, Show } from 'solid-js'
+import { createMemo, createSignal, For, onCleanup, onSettled, Show } from 'solid-js'
 
 import { Button } from '@/components/ui/Button'
 import { Icon } from '@/components/ui/icons/Icon'
@@ -11,6 +11,7 @@ import { getTicketDocuments, linkDocument, unlinkDocument, type LinkedDocument }
 import { createLinkFeed } from './feed'
 import { LinkPicker, type PickOption } from './LinkPicker'
 import { settledId } from './settled'
+import { offerRelink, withdrawRelink } from './unlinkUndo'
 import './links.css'
 
 /*
@@ -21,8 +22,8 @@ import './links.css'
 */
 // Links the ticket to documents the local store already holds (a searchable
 // picker), or makes a new document - through the sync engine, so it works
-// offline - and links it. Unlinking asks nothing: it is undone by linking
-// again, and nothing is deleted. The list is the server's (`GET /tickets/{id}`),
+// offline - and links it. Unlinking asks nothing: a toast offers Undo, which links
+// it again (LKIT-48), and nothing is deleted. The list is the server's (`GET /tickets/{id}`),
 // asked for again when a document on it is archived or unarchived (LFW-73).
 
 type LinkedDocumentsProps = {
@@ -83,6 +84,10 @@ export function LinkedDocuments(props: LinkedDocumentsProps) {
         })
     }
 
+    // The Undo offer is this section's: it goes when the section does.
+    const owner = {}
+    onCleanup(() => withdrawRelink(owner))
+
     async function unlink(item: LinkedDocument) {
         const ok = await feed.remove(item.id, async () => {
             const [ticket, document] = await Promise.all([settledId(props.ticketId), settledId(item.id)])
@@ -90,7 +95,9 @@ export function LinkedDocuments(props: LinkedDocumentsProps) {
             if (!document.ok) return document
             return unlinkDocument(ticket.data, document.data)
         })
-        if (ok) setAnnouncement(`Unlinked “${titleOf(item.title)}”.`)
+        if (!ok) return
+        setAnnouncement(`Unlinked “${titleOf(item.title)}”.`)
+        offerRelink(owner, titleOf(item.title), () => void link(item.id, item))
     }
 
     return (

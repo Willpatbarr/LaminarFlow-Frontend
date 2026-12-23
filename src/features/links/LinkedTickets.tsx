@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, onSettled, Show } from 'solid-js'
+import { createMemo, createSignal, For, onCleanup, onSettled, Show } from 'solid-js'
 
 import { Button } from '@/components/ui/Button'
 import { TicketId } from '@/features/tickets/components/TicketId'
@@ -9,6 +9,7 @@ import { createLinkFeed } from './feed'
 import { LinkPicker, type PickOption } from './LinkPicker'
 import { registerDocumentLinks } from './mentionOffer'
 import { settledId } from './settled'
+import { offerRelink, withdrawRelink } from './unlinkUndo'
 import './links.css'
 
 /*
@@ -46,10 +47,11 @@ export function LinkedTickets(props: LinkedTicketsProps) {
             .toSorted((a, b) => a.label.localeCompare(b.label) || a.id.localeCompare(b.id))
     })
 
-    async function link(ticketId: string) {
+    // `known`: the row as the list had it, for Undo after an unlink (LKIT-48).
+    async function link(ticketId: string, known?: LinkedTicket) {
         const ticket = ticketById(ticketId)
-        if (!ticket) return false
-        const shown: LinkedTicket = { id: ticket.id, title: ticket.title, archived_at: null }
+        const shown: LinkedTicket | null = known ?? (ticket ? { id: ticket.id, title: ticket.title, archived_at: null } : null)
+        if (!shown) return false
         const ok = await feed.add(shown, async () => {
             const [theTicket, document] = await Promise.all([settledId(ticketId), settledId(props.documentId)])
             if (!theTicket.ok) return theTicket
@@ -69,6 +71,10 @@ export function LinkedTickets(props: LinkedTicketsProps) {
         }),
     )
 
+    // The Undo offer is this section's: it goes when the section does.
+    const owner = {}
+    onCleanup(() => withdrawRelink(owner))
+
     async function unlink(item: LinkedTicket) {
         const ok = await feed.remove(item.id, async () => {
             const [theTicket, document] = await Promise.all([settledId(item.id), settledId(props.documentId)])
@@ -76,7 +82,9 @@ export function LinkedTickets(props: LinkedTicketsProps) {
             if (!document.ok) return document
             return unlinkDocument(theTicket.data, document.data)
         })
-        if (ok) setAnnouncement(`Unlinked “${titleOf(item.title)}”.`)
+        if (!ok) return
+        setAnnouncement(`Unlinked “${titleOf(item.title)}”.`)
+        offerRelink(owner, titleOf(item.title), () => void link(item.id, item))
     }
 
     return (

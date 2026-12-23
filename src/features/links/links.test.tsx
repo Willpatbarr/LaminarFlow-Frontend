@@ -115,6 +115,22 @@ describe('Documents on the ticket page', () => {
         expect(await section.findByText('No documents linked.')).toBeInTheDocument()
     })
 
+    it('offers Undo after an unlink, which links it again (LKIT-48)', async () => {
+        const { routes, calls } = linkServer({ documents: [linkedDoc()] })
+        await openApp('/tickets/t-1', routes)
+        const user = userEvent.setup()
+        const section = within(await screen.findByRole('region', { name: 'Documents' }))
+        await user.click(await section.findByRole('button', { name: 'Unlink Design notes' }))
+
+        expect(await screen.findByText('Unlinked “Design notes”')).toBeInTheDocument()
+        await waitFor(() => expect(calls).toEqual(['unlink d-1']))
+        await user.click(screen.getByRole('button', { name: 'Undo' }))
+
+        expect(await section.findByRole('link', { name: 'Design notes' })).toBeInTheDocument()
+        await waitFor(() => expect(calls).toEqual(['unlink d-1', 'link d-1']))
+        expect(screen.queryByText('Unlinked “Design notes”')).not.toBeInTheDocument()
+    })
+
     it('says what went wrong when the server refuses a link, and lists what it has', async () => {
         const { routes } = linkServer()
         await openApp('/tickets/t-1', {
@@ -225,6 +241,12 @@ describe('Tickets on the document page', () => {
         await user.click(section.getByRole('button', { name: 'Unlink Write the outbox' }))
         await waitFor(() => expect(calls).toEqual(['unlink d-1']))
         expect(await section.findByText('No tickets linked.')).toBeInTheDocument()
+
+        // Undo links it again (LKIT-48).
+        expect(screen.getByText('Unlinked “Write the outbox”')).toBeInTheDocument()
+        await user.click(screen.getByRole('button', { name: 'Undo' }))
+        expect(await section.findByRole('link', { name: 'Write the outbox' })).toBeInTheDocument()
+        await waitFor(() => expect(calls).toEqual(['unlink d-1', 'link d-1']))
     })
 
     it('links a ticket picked from the local store', async () => {
