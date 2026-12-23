@@ -384,6 +384,89 @@ describe('deleted while an edit that names it was waiting (LFW-97)', () => {
     })
 })
 
+// LFW-122. Two tabs share one database. A label made in tab B reaches the server
+// while tab A's list of labels is on the wire, so that list (read before the
+// create) lacks it. Missing from A's list does not mean deleted: A must not take
+// it off the ticket edit B still has queued.
+describe('a row another tab made while this tab\'s list was on the wire (LFW-122)', () => {
+    it('is not released from a queued edit by the older list', async () => {
+        const made = { ...LABEL, id: 'l-new', name: 'fresh' }
+        let labels: unknown[] = []
+        const held: { release?: () => void } = {}
+        let holdLabels = false
+        const puts: Record<string, unknown>[] = []
+        let putAnswer = () => problem(500, 'internal')
+        let saved = ticket({ id: 't-1', version: 1 })
+        stubFetch({
+            ...listRoutes([saved]),
+            'POST /api/v1/tickets/list': async (request) => page((await bodyOf(request)).filter ? [] : [saved]),
+            'POST /api/v1/labels/list': () => {
+                const answer = page(labels)
+                if (!holdLabels) return answer
+                holdLabels = false
+                return new Promise<Response>((resolve) => {
+                    held.release = () => resolve(answer)
+                })
+            },
+            'POST /api/v1/labels': () => {
+                labels = [made]
+                return ok(made, 201)
+            },
+            'PUT /api/v1/tickets/t-1': async (request) => {
+                const body = (await bodyOf(request)) as Record<string, unknown>
+                puts.push(body)
+                const answer = putAnswer()
+                if (answer.ok) saved = { ...saved, ...body, version: saved.version + 1 }
+                return answer
+            },
+        })
+        const a = await startEngine()
+        const b = await startEngine({ db: a.db })
+        // Tab A cannot send (it is not the sending tab): only its lists run.
+        a.net.goOffline()
+        b.net.goOffline()
+        const label = await b.engine.createLabel({ team_id: 'team-1', name: 'fresh', color: '#0f0' })
+        await b.engine.updateTicket('t-1', { label_ids: [label.id] })
+
+        // A's labels are listed before the label is made, and answered after.
+        holdLabels = true
+        const listed = a.engine.hydrate()
+        await vi.waitFor(() => expect(held.release).toBeDefined())
+        // B sends the label, and its ticket edit is answered 500: it waits to be sent again.
+        b.net.goOnline()
+        await vi.waitFor(() => expect(puts).toHaveLength(1))
+        await b.engine.idle()
+        expect(puts[0].label_ids).toEqual(['l-new'])
+
+        held.release!()
+        await listed
+        await a.engine.idle()
+
+        putAnswer = () => ok(saved)
+        b.engine.retryNow()
+        await b.engine.idle()
+        expect(puts).toHaveLength(2)
+        expect(puts[1].label_ids).toEqual(['l-new'])
+        const snapshot = await a.db.snapshot()
+        expect(snapshot.outbox).toEqual([])
+        expect(snapshot.labels.map((one) => one.id)).toContain('l-new')
+    })
+
+    it('still releases a row this database held before the list was asked for (LFW-97)', async () => {
+        let labels: unknown[] = [LABEL]
+        stubFetch({ ...listRoutes([ticket({ id: 't-1', version: 1, label_ids: ['l-1'] })]), 'POST /api/v1/labels/list': () => page(labels) })
+        const { engine, db } = await startEngine()
+        expect((await db.snapshot()).labels.map((one) => one.id)).toEqual(['l-1'])
+
+        labels = []
+        await engine.hydrate()
+        await engine.idle()
+        const snapshot = await db.snapshot()
+        expect(snapshot.labels).toEqual([])
+        expect(snapshot.tickets[0].label_ids).toEqual([])
+    })
+})
+
 describe('a sprint call that fails after the PUT landed (LAM-103)', () => {
     it('is retried without a conflict: the 409 against our own PUT counts as applied, and the sprint call goes through', async () => {
         const calls: string[] = []
