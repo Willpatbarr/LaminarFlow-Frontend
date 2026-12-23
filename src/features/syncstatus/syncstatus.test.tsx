@@ -7,6 +7,8 @@ import { deferred, listRoutes, ME, page, ticket } from '@/sync/testing/harness'
 import { bodyOf, ok, problem } from '@/testing/fetch'
 import { openApp, startAnonymous, type Routes } from '@/testing/app'
 
+import { othersLine } from './components/LogoutConfirm'
+
 // Failures, as the user meets them: the toast, the pending indicator, the
 // confirmation on log out. Session expiry is in sessionExpiry.test.tsx.
 
@@ -290,6 +292,46 @@ describe('logging out', () => {
         expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
         expect(history.get()).toBe('/tickets?team=team-1')
         expect(sync.outbox).toHaveLength(1)
+    })
+
+    // LKIT-41: what is at risk, and a way to save it before choosing.
+    it('lists the waiting tickets, and Try again now closes the warning once they are synced', async () => {
+        let down = true
+        let puts = 0
+        const history = await openApp('/tickets', {
+            ...listRoutes([ticket()]),
+            ...loggedOut,
+            'PUT /api/v1/tickets/t-1': async (request) => {
+                puts++
+                if (down) throw new TypeError('Failed to fetch')
+                return ok(ticket({ ...(await bodyOf(request)), version: 2, updated_by: ME }))
+            },
+        })
+        await screen.findByRole('link', { name: /Write the outbox/ })
+        await editTitle('Edited')
+        await vi.waitFor(() => expect(puts).toBe(1))
+        const user = userEvent.setup()
+
+        await user.click(screen.getByRole('button', { name: 'Sign out' }))
+        const dialog = screen.getByRole('dialog', { name: 'Sign out?' })
+        const list = within(dialog).getByRole('list', { name: 'Changes not synced yet' })
+        expect(within(list).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['EditedWill retry'])
+        expect(within(dialog).getByRole('button', { name: 'Stay signed in' })).toHaveFocus()
+
+        down = false
+        await user.click(within(dialog).getByRole('button', { name: 'Try again now' }))
+        await vi.waitFor(() => expect(sync.outbox).toEqual([]))
+        await vi.waitFor(() => expect(screen.queryByRole('dialog', { name: 'Sign out?' })).not.toBeInTheDocument())
+        expect(puts).toBe(2)
+        expect(history.get()).toBe('/tickets?team=team-1')
+    })
+
+    it('counts the changes the list does not name', () => {
+        expect(othersLine(2, 3)).toBe('And 1 other change.')
+        expect(othersLine(1, 4)).toBe('And 3 other changes.')
+        expect(othersLine(2, 2)).toBeNull()
+        // Nothing listed: the sentence above already says how many.
+        expect(othersLine(0, 2)).toBeNull()
     })
 
     it('discards the changes and signs out once confirmed', async () => {

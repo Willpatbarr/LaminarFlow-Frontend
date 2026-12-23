@@ -60,6 +60,11 @@ function itemFor(ticket: PendingTicket): PendingItem {
     }
 }
 
+/** One row per ticket with changes waiting (also listed by the sign-out warning). */
+export function pendingItems(summary: PendingSummary): PendingItem[] {
+    return summary.tickets.map(itemFor)
+}
+
 function toneFor(summary: PendingSummary): 'attention' | 'decision' | 'waiting' {
     if (summary.reason === 'attention' || summary.reason === 'decision') return summary.reason
     return 'waiting'
@@ -74,7 +79,7 @@ export function PendingChanges() {
                 <PendingIndicator
                     label={labelFor(summary())}
                     tone={toneFor(summary())}
-                    items={summary().tickets.map(itemFor)}
+                    items={pendingItems(summary())}
                 />
             )}
         </Show>
