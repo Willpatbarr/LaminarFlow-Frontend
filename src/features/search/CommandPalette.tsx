@@ -151,6 +151,8 @@ type PaletteProps = {
     onNewTicket?: () => void
     /** Where "New document" files it: the project in view, else team-wide. Absent: team-wide. */
     documentTarget?: () => { projectId: string | null; teamId?: string | null }
+    /** Where "New note" files it (LFW-2): where a new ticket would start. Absent: as New document. */
+    noteTarget?: () => { projectId: string | null; teamId?: string | null }
 }
 
 export function CommandPalette(props: PaletteProps) {
@@ -163,7 +165,12 @@ export function CommandPalette(props: PaletteProps) {
 
     return (
         <Show when={paletteOpen()}>
-            <Palette onNewTicket={props.onNewTicket} documentTarget={props.documentTarget} onClose={closePalette} />
+            <Palette
+                onNewTicket={props.onNewTicket}
+                documentTarget={props.documentTarget}
+                noteTarget={props.noteTarget}
+                onClose={closePalette}
+            />
         </Show>
     )
 }
@@ -219,6 +226,16 @@ function Palette(props: PaletteProps & { onClose: () => void }) {
                 kind: 'command',
                 run: () => void newDocument(navigate, props.documentTarget?.()),
                 label: [{ text: 'New document', mark: false }],
+                detail: [],
+            })
+        }
+        // A document like New document's, opened with its title ready to type (LFW-2).
+        if (w.every((word) => 'new note'.includes(word))) {
+            out.push({
+                key: 'command:new-note',
+                kind: 'command',
+                run: () => void newDocument(navigate, { ...(props.noteTarget ?? props.documentTarget)?.(), focus: 'title' }),
+                label: [{ text: 'New note', mark: false }],
                 detail: [],
             })
         }
