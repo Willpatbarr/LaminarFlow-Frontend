@@ -511,3 +511,45 @@ describe('the New aspect menu (LFW-70)', () => {
         expect(await entries()).toEqual(['Service', 'Service', 'Site'])
     })
 })
+
+// LKIT-56: the page changes shape, so the toast says where the text went and offers the way back.
+describe('Make this an Aspect', () => {
+    it('says where the text went, and Undo makes it a normal document again', async () => {
+        const notes = doc({ id: 'd-1', title: 'Notes', version: 2, body: { content: 'Words' } })
+        const type = {
+            id: 'at-1',
+            name: 'Brief',
+            team_id: TEAM.id,
+            fields: [
+                { id: 'f-more', label: 'More', position: 2 },
+                { id: 'f-context', label: 'Context', position: 1 },
+            ],
+        }
+        const sent: Record<string, unknown>[] = []
+        let stored: Record<string, unknown> = { ...notes }
+        await openApp('/documents/d-1', {
+            ...listRoutes([], [notes]),
+            'GET /api/v1/aspect-types': () => ok({ items: [type] }),
+            'GET /api/v1/aspect-types/at-1': () => ok(type),
+            'PUT /api/v1/documents/d-1': async (request) => {
+                const body = (await bodyOf(request)) as Record<string, unknown>
+                sent.push(body)
+                stored = { ...stored, ...body, version: (stored.version as number) + 1 }
+                return ok(docBody(stored))
+            },
+        })
+        const user = userEvent.setup()
+        await user.selectOptions(await screen.findByLabelText('Aspect type'), 'Brief')
+        await user.click(screen.getByRole('button', { name: 'Make this an Aspect' }))
+
+        expect(await screen.findByText('Made this an Aspect.')).toBeInTheDocument()
+        expect(screen.getByText('Your text is now in “Context”.')).toBeInTheDocument()
+        await waitFor(() => expect(sent).toMatchObject([{ type: 'aspect', aspect_type_id: 'at-1', body: { 'f-context': 'Words' } }]))
+
+        const toast = screen.getByText('Made this an Aspect.').closest('.toast') as HTMLElement
+        await user.click(within(toast).getByRole('button', { name: 'Undo' }))
+        await waitFor(() => expect(sent[1]).toMatchObject({ type: 'normal', aspect_type_id: null, body: { content: 'Words' } }))
+        expect(await screen.findByRole('textbox', { name: 'Document text' })).toBeInTheDocument()
+        expect(screen.queryByText('Made this an Aspect.')).not.toBeInTheDocument()
+    })
+})

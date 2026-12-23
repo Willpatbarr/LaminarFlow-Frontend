@@ -330,9 +330,9 @@ function DocumentEditor(props: DocumentEditorProps) {
                     doc={props.doc}
                     disabled={locked()}
                     text={content.value}
-                    onMade={async () => {
+                    onMade={async (field) => {
                         content.reset()
-                        notifyMadeAspect()
+                        notifyMadeAspect({ documentId: props.doc.id, fieldId: field.id, fieldLabel: field.label })
                     }}
                 />
             </Show>
@@ -685,7 +685,8 @@ type MakeAspectProps = {
     disabled: boolean
     /** What the editor holds now, including words not yet saved. */
     text: () => string
-    onMade: () => Promise<void>
+    /** Called with the field the text went into. */
+    onMade: (field: AspectField) => Promise<void>
 }
 
 // "Make this an Aspect": pick a type, and the document becomes one through the
@@ -718,7 +719,7 @@ function MakeAspect(props: MakeAspectProps) {
                 return
             }
             await updateDocument(props.doc.id, { type: 'aspect', aspect_type_id: typeId, body })
-            await props.onMade()
+            await props.onMade(orderedFields(fetched.data)[0])
         } finally {
             setBusy(false)
         }
