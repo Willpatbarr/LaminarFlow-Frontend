@@ -684,7 +684,7 @@
             "$ref": "#/components/schemas/DashboardBody"
           },
           "skipped": {
-            "description": "The index in changes of each one that was not made, because what it names is gone or already there, it does not fit, or it is not valid.",
+            "description": "The index in changes of each one that was not made, because what it names is gone, out of your reach or already there, it does not fit, or it is not valid.",
             "items": {
               "format": "int64",
               "type": "integer"
@@ -1116,7 +1116,7 @@
             ]
           },
           "title": {
-            "description": "Up to 200 characters (not bytes). Omit for an untitled document.",
+            "description": "Up to 200 characters (not bytes), on one line: no line breaks or control characters, and not only whitespace or invisible characters. Omit for an untitled document.",
             "maxLength": 200,
             "type": "string"
           },
@@ -1178,7 +1178,7 @@
             "type": "string"
           },
           "name": {
-            "description": "1 to 100 characters (not bytes), and not only whitespace. Need not be unique.",
+            "description": "1 to 100 characters (not bytes), on one line: no line breaks or control characters, and not only whitespace or invisible characters. Need not be unique.",
             "maxLength": 100,
             "minLength": 1,
             "type": "string"
@@ -1222,7 +1222,7 @@
             "type": "string"
           },
           "name": {
-            "description": "1 to 100 characters (not bytes), and not only whitespace. Unique within the team, or 409 label_name_taken.",
+            "description": "1 to 100 characters (not bytes), on one line: no line breaks or control characters, and not only whitespace or invisible characters. Unique within the team, or 409 label_name_taken.",
             "maxLength": 100,
             "minLength": 1,
             "type": "string"
@@ -1301,7 +1301,7 @@
             "type": "string"
           },
           "name": {
-            "description": "1 to 100 characters (not bytes), and not only whitespace.",
+            "description": "1 to 100 characters (not bytes), on one line: no line breaks or control characters, and not only whitespace or invisible characters.",
             "maxLength": 100,
             "minLength": 1,
             "type": "string"
@@ -1503,7 +1503,7 @@
             "type": "string"
           },
           "name": {
-            "description": "1 to 100 characters, and not only whitespace.",
+            "description": "1 to 100 characters, on one line: no line breaks or control characters, and not only whitespace or invisible characters.",
             "maxLength": 100,
             "minLength": 1,
             "type": "string"
@@ -1539,7 +1539,7 @@
             "type": "boolean"
           },
           "name": {
-            "description": "1 to 100 characters (not bytes), and not only whitespace.",
+            "description": "1 to 100 characters (not bytes), on one line: no line breaks or control characters, and not only whitespace or invisible characters.",
             "maxLength": 100,
             "minLength": 1,
             "type": "string"
@@ -1619,7 +1619,7 @@
             ]
           },
           "title": {
-            "description": "1 to 200 characters (not bytes), and not only whitespace.",
+            "description": "1 to 200 characters (not bytes), on one line: no line breaks or control characters, and not only whitespace or invisible characters.",
             "maxLength": 200,
             "minLength": 1,
             "type": "string"
@@ -2645,10 +2645,10 @@
             "type": "string"
           },
           "limit": {
-            "description": "Rows per page. Omitted means 50. Over the maximum is rejected, not clamped.",
+            "description": "Rows per page. Omitted or 0 means 50. Over the maximum is rejected, not clamped.",
             "format": "int64",
             "maximum": 200,
-            "minimum": 1,
+            "minimum": 0,
             "type": "integer"
           },
           "project_id": {
@@ -3412,10 +3412,10 @@
             "description": "Conditions and nested groups. Omitted means every row the caller may see."
           },
           "limit": {
-            "description": "Rows per page. Omitted means 50. Over the maximum is rejected, not clamped.",
+            "description": "Rows per page. Omitted or 0 means 50. Over the maximum is rejected, not clamped.",
             "format": "int64",
             "maximum": 200,
-            "minimum": 1,
+            "minimum": 0,
             "type": "integer"
           },
           "sort": {
@@ -3448,10 +3448,10 @@
             "type": "string"
           },
           "limit": {
-            "description": "Rows per page. Omitted means 50. Over the maximum is rejected, not clamped.",
+            "description": "Rows per page. Omitted or 0 means 50. Over the maximum is rejected, not clamped.",
             "format": "int64",
             "maximum": 200,
-            "minimum": 1,
+            "minimum": 0,
             "type": "integer"
           },
           "project_id": {
@@ -3757,9 +3757,10 @@
             "type": "string"
           },
           "position": {
-            "description": "Written as given. Prefer before_id or after_id, which pick a position between neighbours.",
+            "description": "Written as given, from -2147483648 to 2147483647, the range ticket.position stores. Any position read from a ticket can be sent back, a negative one too. Prefer before_id or after_id, which pick a position between neighbours.",
             "format": "int64",
-            "minimum": 0,
+            "maximum": 2147483647,
+            "minimum": -2147483648,
             "type": "integer"
           },
           "status_id": {
@@ -3975,14 +3976,14 @@
             "type": "string"
           },
           "board_id": {
-            "description": "The board seeded on creation. Null when bare - a project with no board is legal.",
+            "description": "The project's board: the one seeded on creation, or the oldest it has if that was deleted. Null when it has none - a project with no board is legal. POST /boards/list has them all.",
             "type": [
               "string",
               "null"
             ]
           },
           "columns": {
-            "description": "One per status the team had. Empty when bare.",
+            "description": "The columns of board_id, in board order; on creation, one per status the team had. Empty when there is no board. GET /boards/{id} has each column whole.",
             "items": {
               "$ref": "#/components/schemas/ProjectColumnBody"
             },
@@ -4032,6 +4033,7 @@
             "type": "integer"
           },
           "status_id": {
+            "description": "The status the column holds: the first, in the team's order, when it holds several, and empty when it holds none.",
             "type": "string"
           }
         },
@@ -4201,7 +4203,7 @@
             "type": "string"
           },
           "name": {
-            "description": "1 to 100 characters (not bytes), and not only whitespace.",
+            "description": "1 to 100 characters (not bytes), on one line: no line breaks or control characters, and not only whitespace or invisible characters. A stored name from before the one-line rule may be sent back unchanged.",
             "maxLength": 100,
             "minLength": 1,
             "type": "string"
@@ -4225,7 +4227,7 @@
             "type": "string"
           },
           "name": {
-            "description": "1 to 100 characters (not bytes), and not only whitespace. Unique within the workspace.",
+            "description": "1 to 100 characters (not bytes), on one line: no line breaks or control characters, and not only whitespace or invisible characters. A stored name from before the one-line rule may be sent back unchanged. Unique within the workspace.",
             "maxLength": 100,
             "minLength": 1,
             "type": "string"
@@ -5058,7 +5060,7 @@
             ]
           },
           "position": {
-            "description": "Order within a board column: sort by position, then id. A hint, not a slot - duplicates are legal. Written by POST /tickets/{id}/move; a new ticket goes to the end of its project.",
+            "description": "Order within a board column: sort by position, then id. A hint, not a slot - duplicates are legal, and a drop to the top can make it negative. Written by POST /tickets/{id}/move; a new ticket goes to the end of its project.",
             "format": "int64",
             "type": "integer"
           },
@@ -5299,7 +5301,7 @@
             ]
           },
           "position": {
-            "description": "Order within a board column: sort by position, then id. A hint, not a slot - duplicates are legal. Written by POST /tickets/{id}/move; a new ticket goes to the end of its project.",
+            "description": "Order within a board column: sort by position, then id. A hint, not a slot - duplicates are legal, and a drop to the top can make it negative. Written by POST /tickets/{id}/move; a new ticket goes to the end of its project.",
             "format": "int64",
             "type": "integer"
           },
@@ -5522,7 +5524,7 @@
             ]
           },
           "title": {
-            "description": "Up to 200 characters (not bytes).",
+            "description": "Up to 200 characters (not bytes), on one line: no line breaks or control characters, and not only whitespace or invisible characters. A stored title from before the one-line rule may be sent back unchanged. Empty for an untitled document.",
             "maxLength": 200,
             "type": "string"
           },
@@ -5844,7 +5846,7 @@
             ]
           },
           "title": {
-            "description": "1 to 200 characters (not bytes), and not only whitespace.",
+            "description": "1 to 200 characters (not bytes), on one line: no line breaks or control characters, and not only whitespace or invisible characters. A stored title from before the one-line rule may be sent back unchanged.",
             "maxLength": 200,
             "minLength": 1,
             "type": "string"
@@ -6597,7 +6599,7 @@
     },
     "/api/v1/attachments": {
       "post": {
-        "description": "multipart/form-data with `ticket_id` or `document_id` (exactly one, a uuid) and `file`. **Send the owner field before `file`**: the owner is checked before a byte is stored, and a stream cannot be rewound. An owner the caller cannot see (absent, archived, another workspace) is a 404.\n\nThe size is limited per file (`MAX_ATTACHMENT_BYTES`, 25 MiB by default). It is enforced while the file is read, so an oversize upload is refused part-way through: `413 attachment_too_large`, with `limit_bytes` in the body.\n\nThe type is decided from the file's first bytes, not from the `Content-Type` the client put on the part, which only breaks ties between kinds of text and Office files. Stored types: png, jpeg, gif and webp images; pdf; plain text, csv, markdown and json; zip and gzip; Word, Excel and PowerPoint (.docx, .xlsx, .pptx); and application/octet-stream for other binary data. Anything else - HTML, SVG, XML, script, audio, video - is `415 attachment_type_not_allowed`. An empty file is a 422 at `body.file`.\n\n`filename` is sanitised (directory part and control characters removed, 255 bytes at most) and used only to name the download. It is never part of a path on disk.\n\nSend `Idempotency-Key` to make the upload safe to retry after a lost response: the first request with a key stores the file and answers `Idempotent-Replayed: false`; any later request with the same key from the same account stores nothing, does not read its body and answers `Idempotent-Replayed: true` with the original attachment, same status 200.\n\nNeeds a session or a token with the `ticket:write` scope.",
+        "description": "multipart/form-data with `ticket_id` or `document_id` (exactly one, a uuid) and `file`. **Send the owner field before `file`**: the owner is checked before a byte is stored, and a stream cannot be rewound. An owner the caller cannot see (absent, archived, another workspace) is a 404.\n\nThe size is limited per file (`MAX_ATTACHMENT_BYTES`, 25 MiB by default). It is enforced while the file is read, so an oversize upload is refused part-way through: `413 attachment_too_large`, with `limit_bytes` in the body.\n\nThe type is decided from the file's first bytes, not from the `Content-Type` the client put on the part, which only breaks ties between kinds of text and Office files. Stored types: png, jpeg, gif and webp images; pdf; plain text, csv, markdown and json; zip and gzip; Word, Excel and PowerPoint (.docx, .xlsx, .pptx); and application/octet-stream for other binary data. Anything else - HTML, SVG, XML, script, audio, video - is `415 attachment_type_not_allowed`. An empty file is a 422 at `body.file`.\n\n`filename` is sanitised (directory part and control characters removed, 255 bytes at most) and used only to name the download. `%22`, `%0A` and `%0D` in it are read as the double quote, line feed and carriage return that browsers send that way; no other `%` sequence is decoded. It is never part of a path on disk.\n\nSend `Idempotency-Key` to make the upload safe to retry after a lost response: the first request with a key stores the file and answers `Idempotent-Replayed: false`; any later request with the same key from the same account stores nothing, does not read its body and answers `Idempotent-Replayed: true` with the original attachment, same status 200.\n\nAnnounced as `attachment.created` on the live feed (docs/realtime.md); a replay is not announced again.\n\nNeeds a session or a token with the `ticket:write` scope.",
         "operationId": "create-attachment",
         "parameters": [
           {
@@ -6744,7 +6746,7 @@
     },
     "/api/v1/attachments/{id}": {
       "delete": {
-        "description": "Removes the record, then the file. A file already missing from storage does not stop the record going. Any member who can see the ticket or document may delete its attachments. Needs a session or a token with the `ticket:write` scope.",
+        "description": "Removes the record, then the file. A file already missing from storage does not stop the record going. Any member who can see the ticket or document may delete its attachments. Announced as `attachment.deleted` on the live feed. Needs a session or a token with the `ticket:write` scope.",
         "operationId": "delete-attachment",
         "parameters": [
           {
@@ -7739,7 +7741,7 @@
     },
     "/api/v1/dashboard/changes": {
       "post": {
-        "description": "A list of small changes rather than a whole layout, so two devices (or a person and an agent) changing it at once keep both changes. A change that no longer applies is skipped and listed in `skipped`, which makes sending the same changes again safe. Announced as `dashboard.updated`, to this account's connections only.",
+        "description": "A list of small changes rather than a whole layout, so two devices (or a person and an agent) changing it at once keep both changes. A change that no longer applies is skipped and listed in `skipped`, which makes sending the same changes again safe. So is one naming a project, status, milestone or pinned thing you cannot read, or a status or milestone that is not the project's; an add_project with such a piece is skipped whole. Announced as `dashboard.updated`, to this account's connections only.",
         "operationId": "change-dashboard",
         "requestBody": {
           "content": {
@@ -9260,7 +9262,7 @@
     },
     "/api/v1/projects/{id}": {
       "delete": {
-        "description": "Its tickets (archived ones too, with their comments, files and history), epics, sprints, milestones, boards, document folders and saved views (everyone's, shared or private; team-wide views stay) go with it, and nothing but a backup brings them back. Its documents are kept: they move to the project's team. Each document moved is announced as `document.updated`, then the project as `project.deleted`.",
+        "description": "Its tickets (archived ones too, with their comments, files and history), epics, sprints, milestones, boards, document folders and saved views (everyone's, shared or private; team-wide views stay) go with it, and nothing but a backup brings them back. Its documents are kept: they move to the project's team. Its box, with its pieces, is taken off every dashboard that has one. Each document moved is announced as `document.updated`, then the project as `project.deleted`, then each changed dashboard to its owner as `dashboard.updated`.",
         "operationId": "delete-project",
         "parameters": [
           {
@@ -9718,7 +9720,7 @@
     },
     "/api/v1/saved-views/{id}": {
       "delete": {
-        "description": "Owner only, with the same exception for a team's own view as update-saved-view. Nothing else is touched: a view holds no tickets.",
+        "description": "Owner only, with the same exception for a team's own view as update-saved-view. Nothing else is touched: a view holds no tickets. Announced as `saved_view.deleted` on the live feed.",
         "operationId": "delete-saved-view",
         "parameters": [
           {
@@ -9787,7 +9789,7 @@
         "summary": "Fetch one saved view"
       },
       "put": {
-        "description": "Owner only: a shared view the caller does not own is 403 `saved_view_not_owner`. A view with no owner (`owner_account_id` null) is the team's own, and any member may edit it, but it cannot be made private. Each member is optional; an omitted one is left alone, and a `config` replaces the old one whole. `layout: list` on a board view clears its `board_id`; `layout: board` on a list view is refused, since this body cannot name a board. A config that does not compile is 422 `filter_invalid` located at `body.config...`.",
+        "description": "Owner only: a shared view the caller does not own is 403 `saved_view_not_owner`. A view with no owner (`owner_account_id` null) is the team's own, and any member may edit it, but it cannot be made private. Each member is optional; an omitted one is left alone, and a `config` replaces the old one whole. `layout: list` on a board view clears its `board_id`; `layout: board` on a list view is refused, since this body cannot name a board. A config that does not compile is 422 `filter_invalid` located at `body.config...`. Announced as `saved_view.updated` on the live feed, to the team for a shared view and to the owner for a private one (docs/realtime.md).",
         "operationId": "update-saved-view",
         "parameters": [
           {
@@ -9837,7 +9839,7 @@
     },
     "/api/v1/search/list": {
       "post": {
-        "description": "The best matches for `q` across every workspace you belong to, best first. A title match ranks above a match in the text. A document is searched by title and by each aspect field's value, and a result names the field that matched in `field_label`. Archived tickets and documents are not searched. Returns the top `limit` results: there is no cursor. A `q` that is empty or only whitespace is a 422 at `body.q`.",
+        "description": "The best matches for `q` across every workspace you belong to, best first. A title match ranks above a match in the text. A document is searched by title and by each aspect field's value, and a result names the field that matched in `field_label`. Archived tickets and documents are not searched, and neither are the comments on them. Returns the top `limit` results: there is no cursor. A `q` that is empty or only whitespace is a 422 at `body.q`.",
         "operationId": "search",
         "requestBody": {
           "content": {
