@@ -94,11 +94,28 @@ describe('uploadAttachment', () => {
         expect(progress).not.toHaveBeenCalled()
     })
 
-    it('says a refused type is refused', async () => {
+    it('says which kinds of file are accepted when a type is refused', async () => {
+        vi.stubGlobal('XMLHttpRequest', FakeXhr)
+        const heic = new File(['heic'], 'IMG_0001.HEIC', { type: 'image/heic' })
+        const detail = 'this kind of file is not accepted: images (png, jpeg, gif, webp), pdf and plain text are'
+        const done = uploadAttachment({ ticketId: 't-1' }, heic)
+        FakeXhr.last.answer(415, { code: 'attachment_type_not_allowed', detail })
+        expect(await done).toEqual({
+            ok: false,
+            code: 'attachment_type_not_allowed',
+            message: `IMG_0001.HEIC cannot be attached: ${detail}`,
+        })
+    })
+
+    it('says a refused type is refused when the server gives no detail', async () => {
         vi.stubGlobal('XMLHttpRequest', FakeXhr)
         const done = uploadAttachment({ ticketId: 't-1' }, png())
         FakeXhr.last.answer(415, { code: 'attachment_type_not_allowed' })
-        expect(await done).toMatchObject({ ok: false, code: 'attachment_type_not_allowed' })
+        expect(await done).toMatchObject({
+            ok: false,
+            code: 'attachment_type_not_allowed',
+            message: expect.stringMatching(/ is a kind of file that cannot be attached\.$/),
+        })
     })
 
     it('reports no connection', async () => {
