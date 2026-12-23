@@ -107,6 +107,7 @@ import { identifierOf, isTempId } from './types'
 ║      resumeFor, retryNow                         after a re-login (same account only); skip the backoff
 ║      ticketHead, archiveOnHold, unsyncedCount    a ticket's queue head; whether its archive is parked; how many changes are unsent
 ║      createTeam, createProject                   first-run setup; online only
+║      deleteProject                               for good, once the server says so (LFW-2)
 ║      joinTeam                                    enter a team's invite code (ADR 0009); online only
 ║      startSync, stopSync, wipeLocalData          lifecycle (called from session.ts)
 ║      sync.connection                              the change feed's state, for the indicator
@@ -1275,6 +1276,21 @@ export async function createProject(teamId: string, name: string, key?: string):
     await rehydrate()
     rememberPick({ team: data.team_id, project: data.id })
     return { id: data.id, team_id: data.team_id, name: data.name, key: data.key ?? null }
+}
+
+/** Deletes a project for good, with its tickets and plans; its documents move to its team
+ *  (LFW-2, as the Swift app's deleteProject). A direct call: nothing here changes unless the
+ *  server says it is done, and then the project goes the way a `project.deleted` from
+ *  elsewhere does. Throws an `ApiProblem` when it is refused. */
+export async function deleteProject(projectId: string): Promise<void> {
+    const active = running()
+    const teamId = state.projects.find((project) => project.id === projectId)?.team_id ?? null
+    const { error, response } = await active.api.DELETE('/api/v1/projects/{id}', {
+        params: { path: { id: projectId } },
+    })
+    if (!response.ok) directFailure(response, error)
+    await active.engine.applyRemote({ type: 'project.deleted', project_id: projectId, team_id: teamId })
+    await caughtUp()
 }
 
 // ── joining a team by its invite code (ADR 0009) ────────────────────────────
