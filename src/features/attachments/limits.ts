@@ -26,6 +26,8 @@ function sizes(bytes: number, limit: number): [string, string] {
 
 export function oversizeText(name: string, bytes: number, limit: number): string {
     const [size, max] = sizes(bytes, limit)
+    // A few KB over reads the same even with two decimals (LFW-103).
+    if (size === max) return `${name} is just over the ${humanSize(limit)} limit.`
     return `${name} is ${size}; the limit is ${max}.`
 }
 
