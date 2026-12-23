@@ -64,3 +64,24 @@
     min-height: var(--touch-target);
   }
 }
+
+/* Projects (LFW-2): a name with its ticket id letters, then the row's buttons. */
+.status-editor__row.project-editor__row {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.project-editor__name {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s-8);
+  min-width: 0;
+}
+
+.project-editor__name > .t-body {
+  overflow-wrap: anywhere;
+}
+
+.project-editor__key {
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
