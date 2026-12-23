@@ -1235,6 +1235,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{id}/delete-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Count what deleting a project would take, without deleting it
+         * @description Read-only: the counts `DELETE /projects/{id}` would remove, and the documents it would keep. Archived tickets are counted apart from live ones, as no list reports them: a client asks for this before a delete, so a project whose tickets are all archived is not taken for an empty one. Anyone who may read the project may read this; 404 as for `GET /projects/{id}`.
+         */
+        get: operations["get-project-delete-preview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/review-requests": {
         parameters: {
             query?: never;
@@ -2756,6 +2776,51 @@ export interface components {
              */
             shared_views_kept: number;
         };
+        DeletePreviewBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/v1/schemas/DeletePreviewBody.json
+             */
+            readonly $schema?: string;
+            /**
+             * Format: int64
+             * @description Boards a delete takes.
+             */
+            boards: number;
+            /**
+             * Format: int64
+             * @description Documents a delete keeps, archived ones included: they move to the project's team.
+             */
+            documents_kept: number;
+            /**
+             * Format: int64
+             * @description Epics a delete takes, archived ones included.
+             */
+            epics: number;
+            /**
+             * Format: int64
+             * @description Document folders a delete takes.
+             */
+            folders: number;
+            /**
+             * Format: int64
+             * @description Milestones a delete takes, archived ones included.
+             */
+            milestones: number;
+            /**
+             * Format: int64
+             * @description Saved views of this project a delete takes: everyone's, shared or private. Team-wide views are not counted, as they stay.
+             */
+            saved_views: number;
+            /**
+             * Format: int64
+             * @description Sprints a delete takes.
+             */
+            sprints: number;
+            /** @description The project's tickets, live and archived. A delete takes both, with their comments, files and history. */
+            tickets: components["schemas"]["TicketCounts"];
+        };
         DocumentBody: {
             /**
              * Format: uri
@@ -4174,6 +4239,18 @@ export interface components {
              * @example https://example.com/errors/example
              */
             type: string;
+        };
+        TicketCounts: {
+            /**
+             * Format: int64
+             * @description Archived tickets, which no list shows but a delete takes all the same.
+             */
+            archived: number;
+            /**
+             * Format: int64
+             * @description Live tickets: the ones every list shows.
+             */
+            open: number;
         };
         TicketDetailBody: {
             /**
@@ -7044,6 +7121,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BoardBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "get-project-delete-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeletePreviewBody"];
                 };
             };
             /** @description Error */
