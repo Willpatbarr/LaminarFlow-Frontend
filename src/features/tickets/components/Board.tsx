@@ -17,6 +17,7 @@ import {
     statusesForProject,
     sync,
     ticketHead,
+    ticketIdentifier,
     ticketSyncState,
     updateBoard,
     updateTicket,
@@ -129,7 +130,10 @@ export function Board(props: BoardProps) {
     // Tickets no column shows because no column holds their status. A hidden
     // column's tickets are not counted: hiding them was asked for.
     const unplaced = () =>
-        tickets().filter((ticket) => !ticket.status_id || !columnOfStatus(props.board, ticket.status_id)).length
+        tickets().filter((ticket) => ticket.status_id && !columnOfStatus(props.board, ticket.status_id)).length
+    const unmapped = () => unmappedStatuses(props.board, tickets(), statuses())
+    // No column can take a ticket with no status, so these are named and linked instead (LFW-91).
+    const withoutStatus = createMemo(() => tickets().filter((ticket) => !ticket.status_id))
 
     const head = () => boardHead(props.board.id)
 
@@ -332,13 +336,30 @@ export function Board(props: BoardProps) {
                 )}
             </Show>
 
-            <Show when={unplaced() > 0}>
+            <Show when={unplaced() > 0 || withoutStatus().length > 0}>
                 <Banner
-                    action={columns().length > 0 && can('ticket:write') ? 'Map now' : undefined}
+                    action={unmapped().length > 0 && columns().length > 0 && can('ticket:write') ? 'Map now' : undefined}
                     onAction={() => setMapping(true)}
                 >
-                    {unplaced()} {unplaced() === 1 ? 'ticket is' : 'tickets are'} not on this board: no column holds{' '}
-                    {unplaced() === 1 ? 'its' : 'their'} status.
+                    <Show when={unplaced() > 0}>
+                        {unplaced()} {unplaced() === 1 ? 'ticket is' : 'tickets are'} not on this board: no column holds{' '}
+                        {unplaced() === 1 ? 'its' : 'their'} status.{' '}
+                    </Show>
+                    <Show when={withoutStatus().length > 0}>
+                        {withoutStatus().length} {withoutStatus().length === 1 ? 'ticket is' : 'tickets are'} not on this board because{' '}
+                        {withoutStatus().length === 1 ? 'it has' : 'they have'} no status:{' '}
+                        <For each={withoutStatus()} keyed={(ticket) => ticket.id}>
+                            {(ticket, index) => (
+                                <>
+                                    {index() > 0 ? ', ' : ''}
+                                    <a class="board__link" href={`/tickets/${ticket().id}`}>
+                                        {[ticketIdentifier(ticket()), ticket().title || 'Untitled'].filter(Boolean).join(' ')}
+                                    </a>
+                                </>
+                            )}
+                        </For>
+                        .
+                    </Show>
                 </Banner>
             </Show>
 
@@ -437,10 +458,10 @@ export function Board(props: BoardProps) {
                 {said()}
             </p>
 
-            <Show when={mapping() && unmappedStatuses(props.board, tickets(), statuses()).length > 0}>
+            <Show when={mapping() && unmapped().length > 0}>
                 <MapStatuses
                     board={props.board}
-                    unmapped={unmappedStatuses(props.board, tickets(), statuses())}
+                    unmapped={unmapped()}
                     statuses={statuses()}
                     onClose={() => setMapping(false)}
                 />

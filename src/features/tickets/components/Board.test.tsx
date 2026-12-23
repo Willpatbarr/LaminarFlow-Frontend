@@ -281,6 +281,23 @@ describe('tickets no column shows (LAM-202)', () => {
         await waitFor(() => expect(titles('In Progress')).toEqual(['Lost']))
     })
 
+    it('names and links a ticket with no status, and offers no Map now for it (LFW-91)', async () => {
+        const none = ticket({ id: 't-8', title: 'No status', number: 25, status_id: null })
+        await openApp('/boards/b-1', listRoutes([none], [], [BOARD]))
+        const banner = (await screen.findByText(/1 ticket is not on this board/)).closest<HTMLElement>('.banner')!
+        expect(banner).toHaveTextContent(/1 ticket is not on this board because it has no status: \S+-25 No status\.$/)
+        expect(within(banner).getByRole('link', { name: /-25 No status$/ })).toHaveAttribute('href', '/tickets/t-8')
+        expect(screen.queryByRole('button', { name: 'Map now' })).not.toBeInTheDocument()
+    })
+
+    it('keeps Map now for the statuses it can map beside tickets with no status (LFW-91)', async () => {
+        const none = ['One', 'Two'].map((title, i) => ticket({ id: `t-none-${i}`, title, number: i + 1, status_id: null }))
+        await openApp('/boards/b-1', listRoutes([...lost, ...none], [], [without]))
+        const banner = (await screen.findByText(/1 ticket is not on this board: no column holds its status\./)).closest('.banner')!
+        expect(banner).toHaveTextContent(/2 tickets are not on this board because they have no status: \S+-1 One, \S+-2 Two\./)
+        expect(screen.getByRole('button', { name: 'Map now' })).toBeInTheDocument()
+    })
+
     it('the column menu says which statuses the column shows', async () => {
         const user = userEvent.setup()
         await open()
