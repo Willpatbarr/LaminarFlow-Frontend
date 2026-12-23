@@ -1,5 +1,5 @@
 import { useLocation, useNavigate } from '@solidjs/router'
-import { createEffect, Show, untrack } from 'solid-js'
+import { createEffect, onSettled, Show, untrack } from 'solid-js'
 
 import { session } from '@/features/auth'
 import { Dashboard } from '@/features/dashboard/components/Dashboard'
@@ -47,5 +47,12 @@ export function TicketsPage() {
     // Read once, on arrival: the list may rewrite the address (its team) at once (LFW-127).
     const location = useLocation<{ focusHeading?: boolean } | undefined>()
     const focusHeading = untrack(() => location.state?.focusHeading === true)
+    // And taken off the history entry, so Back or Forward to it later does not move the focus again.
+    onSettled(() => {
+        const held = window.history.state as Record<string, unknown> | null
+        if (!focusHeading || !held || !('focusHeading' in held)) return
+        const { focusHeading: _done, ...rest } = held
+        window.history.replaceState(rest, '')
+    })
     return <TicketList viewer={viewer()} loading={session.status === 'unknown'} focusHeading={focusHeading} />
 }

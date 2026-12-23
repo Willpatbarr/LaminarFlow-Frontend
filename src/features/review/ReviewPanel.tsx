@@ -7,7 +7,7 @@ import { TextArea } from '@/components/ui/TextArea'
 import { loadMembers, memberName } from '@/features/members/members'
 import { ShortcutHint, useScope } from '@/features/shortcuts'
 import { RelativeTime } from '@/features/tickets/components/RelativeTime'
-import { createComment, resolveId, withToken, type Comment } from '@/sync'
+import { createComment, documentSyncState, resolveId, withToken, type Comment } from '@/sync'
 
 import { textAt } from './anchor'
 import { decideReviewRequest, type ReviewStatus } from './api'
@@ -130,10 +130,11 @@ function RequestCard(props: PanelProps & { request: Comment }) {
     const asked = () => detail()?.reviewers?.map((r) => r.account_id) ?? []
     const isReviewer = () => asked().includes(props.accountId)
     const quote = () => detail()?.anchor_text ?? null
-    // The words at the range now, against the words quoted when it was made. Words
-    // that are still in the field, unchanged, only moved (LFW-100): a server before
-    // LFW-100 left the range behind when text was typed above it, and between a
-    // keystroke and the save the range is the server's, not this text's.
+    // The words at the range now, against the words quoted when it was made. While
+    // this document has a change on its way the range is still the server's and the
+    // text this device's, so words still in the field only moved (LFW-100); the
+    // server moves the range with them when the save lands. Otherwise the check is
+    // strict: words quoted elsewhere in the field are not these words.
     const moved = () => {
         const q = quote()
         const start = props.request.region_start
@@ -141,7 +142,7 @@ function RequestCard(props: PanelProps & { request: Comment }) {
         if (q === null || start === null || end === null) return false
         const text = props.fieldText(props.request.field_id)
         if (textAt(text, start, end) === q) return false
-        return !text.includes(q)
+        return documentSyncState(props.documentId) === 'synced' || !text.includes(q)
     }
 
     const staleNote = () => {

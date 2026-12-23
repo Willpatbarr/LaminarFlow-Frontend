@@ -3,8 +3,8 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { clearMembers } from '@/features/members/members'
-import { connectSyncToSession, wipeLocalData } from '@/sync'
-import { doc, listRoutes, ME } from '@/sync/testing/harness'
+import { connectSyncToSession, documentSyncState, updateDocument, wipeLocalData } from '@/sync'
+import { deferred, doc, listRoutes, ME } from '@/sync/testing/harness'
 import { openApp, startAnonymous } from '@/testing/app'
 import { bodyOf, ok, problem, stubFetch } from '@/testing/fetch'
 
@@ -97,12 +97,23 @@ describe('open requests on a document', () => {
         expect(screen.queryByRole('button', { name: 'Reopen' })).toBeNull()
     })
 
-    it('does not say the text changed when the quoted words only moved (LFW-100)', async () => {
-        // An older server leaves the range where it was when text is typed above it.
-        await openApp('/documents/d-1', withRequest(request({ region_start: 6, region_end: 11, anchor_text: 'Hello' })))
+    it('does not say the text changed while an edit above the words is still being saved (LFW-100)', async () => {
+        // The range is the server's; the text is this device's, ahead of it until the save lands.
+        const saving = deferred<void>()
+        await openApp('/documents/d-1', withRequest(request(), { 'PUT /api/v1/documents/d-1': () => saving.promise.then(() => ok({})) }))
         expect(await screen.findByText('Hello', { selector: 'blockquote' })).toBeInTheDocument()
+        await updateDocument('d-1', { body: { content: 'Hey. Hello world' } })
+        await waitFor(() => expect(documentSyncState('d-1')).not.toBe('synced'))
         await new Promise((resolve) => setTimeout(resolve, 50))
         expect(screen.queryByText('The text has changed since this was requested.')).toBeNull()
+    })
+
+    it('says the text changed when the words at the range were rewritten, even if they are quoted elsewhere (LFW-100 review)', async () => {
+        await openApp('/documents/d-1', {
+            ...withRequest(request()),
+            ...listRoutes([], [doc({ id: 'd-1', body: { content: 'Howdy world. We said: Hello' } })], [], { comments: [request()] }),
+        })
+        expect(await screen.findByText('The text has changed since this was requested.')).toBeInTheDocument()
     })
 
     it('says so, neutrally, when the quoted words are no longer at the range', async () => {
