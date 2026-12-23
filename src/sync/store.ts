@@ -31,6 +31,7 @@ import {
 } from './socket'
 import { publishActivityFrame } from './activityEvents'
 import { publishLinkFrame } from './linkEvents'
+import { publishAttachmentFrame } from './attachmentEvents'
 import { forgetDashboards, publishDashboardFrame, publishDashboardSignal } from './dashboardEvents'
 import { forgetPicks, readStoredPick, writeStoredPick, type StoredPick } from './pickStorage'
 import type {
@@ -452,6 +453,8 @@ export function startSync(accountId: string, options: StartOptions = {}): Promis
                 void engine.applyRemote(frame)
                 // Link events are not rows; the screens that show links hear them here.
                 publishLinkFrame(frame)
+                // Nor are files: the attachments list hears them here (LFW-102).
+                publishAttachmentFrame(frame)
                 publishActivityFrame(frame)
                 // The dashboard is not a row either: its board hears it here (LFW-2).
                 publishDashboardFrame(frame)
