@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { connectSyncToSession, stopSync, sync, wipeLocalData } from '@/sync'
 import { FakeWebSocket } from '@/sync/testing/fakeSocket'
-import { BOARD, listRoutes, page, TEAM, ticket } from '@/sync/testing/harness'
+import { BOARD, listRoutes, page, PROJECT, TEAM, ticket } from '@/sync/testing/harness'
 import { openApp, ME_BODY } from '@/testing/app'
 import { bodyOf, ok, problem } from '@/testing/fetch'
 import { ALL_PERMISSIONS } from '@/testing/permissions'
@@ -491,6 +491,39 @@ describe('delete', () => {
         // No board frame arrives: the GET is what shows where the server put it.
         await waitFor(() => expect(calls).toEqual(['delete', 'create', 'delete c-added', 'c-done {"status_ids":["s-done-2"]}']))
         expect(screen.queryByText(/Could not finish/)).not.toBeInTheDocument()
+    })
+
+    it('reads again only the boards of the status\'s team (LKIT-34)', async () => {
+        const user = userEvent.setup()
+        const { routes, calls } = undoServer()
+        const otherBoard = { ...BOARD, id: 'b-2', project_id: 'p-2', name: 'Site board', columns: [] }
+        const asked: string[] = []
+        await openApp(SETTINGS, {
+            ...routes,
+            'POST /api/v1/teams/list': () => page([TEAM, { ...TEAM, id: 'team-2', name: 'Design', statuses: [] }]),
+            'POST /api/v1/projects/list': () => page([PROJECT, { ...PROJECT, id: 'p-2', team_id: 'team-2', name: 'Site', key: 'SIT' }]),
+            'POST /api/v1/boards/list': async (request) => page((await bodyOf(request)).project_id === 'p-2' ? [otherBoard] : [BOARD]),
+            'GET /api/v1/boards/b-1': () => {
+                asked.push('b-1')
+                return routes['GET /api/v1/boards/b-1']()
+            },
+            'GET /api/v1/boards/b-2': () => {
+                asked.push('b-2')
+                return ok(otherBoard)
+            },
+        })
+        await screen.findByLabelText('Name of Done')
+        await waitFor(() => expect(sync.boards.map((board) => board.id).sort()).toEqual(['b-1', 'b-2']))
+
+        await user.click(screen.getByRole('button', { name: 'Delete Done' }))
+        await waitFor(() => expect(calls).toEqual(['delete']))
+        await waitFor(() => expect(sync.outbox).toEqual([]))
+        await user.click(screen.getByRole('button', { name: 'Undo' }))
+
+        await waitFor(() => expect(calls).toEqual(['delete', 'create', 'delete c-added', 'c-done {"status_ids":["s-done-2"]}']))
+        // The board's own save reads b-1 once more; the other team's board is never asked for.
+        expect(asked).toContain('b-1')
+        expect(asked).not.toContain('b-2')
     })
 
     it('leaves a board as the server placed the status when the column that showed it is gone (LKIT-34)', async () => {
