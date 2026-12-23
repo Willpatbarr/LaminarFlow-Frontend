@@ -2,7 +2,7 @@ import { useParams } from '@solidjs/router'
 
 import { PageLayout } from '@/components/ui/PageLayout'
 import { session } from '@/features/auth'
-import { ticketById } from '@/sync'
+import { isLoading, ticketById } from '@/sync'
 import { TicketDetail } from '@/features/tickets/components/TicketDetail'
 
 import { viewer } from './viewer'
@@ -14,7 +14,8 @@ export function TicketPage() {
     const params = useParams<{ id: string }>()
     usePageTitle(() => {
         const found = ticketById(params.id)
-        return found ? found.title.trim() || 'Untitled ticket' : undefined
+        if (!found) return session.status === 'unknown' || isLoading() ? undefined : 'Ticket not found'
+        return found.title.trim() || 'Untitled ticket'
     })
     return (
         <PageLayout>

@@ -1,9 +1,10 @@
 import { useParams } from '@solidjs/router'
 
+import { session } from '@/features/auth'
 import { HierarchyDetail } from '@/features/hierarchy/HierarchyDetail'
 import { HierarchyList } from '@/features/hierarchy/HierarchyList'
 
-import { epicById, milestoneById, sprintById } from '@/sync'
+import { epicById, isLoading, milestoneById, sprintById } from '@/sync'
 
 import { viewer } from './viewer'
 import { usePageTitle } from './pageTitle'
@@ -26,7 +27,11 @@ export const MilestonesPage = () => {
 function useItemTitle(kind: 'epic' | 'sprint' | 'milestone', id: () => string) {
     usePageTitle(() => {
         const found = kind === 'epic' ? epicById(id()) : kind === 'sprint' ? sprintById(id()) : milestoneById(id())
-        return found ? found.name.trim() || `Untitled ${kind}` : undefined
+        if (!found) {
+            const name = kind[0].toUpperCase() + kind.slice(1)
+            return session.status === 'unknown' || isLoading() ? undefined : `${name} not found`
+        }
+        return found.name.trim() || `Untitled ${kind}`
     })
 }
 
