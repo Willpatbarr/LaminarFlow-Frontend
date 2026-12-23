@@ -29,7 +29,7 @@ import {
     updateTicket,
     wipeLocalData,
 } from './store'
-import { deferred, doc, docBody, listRoutes, manualConnectivity, ME, ticket } from './testing/harness'
+import { deferred, doc, docBody, fakeLocks, listRoutes, manualConnectivity, ME, ticket } from './testing/harness'
 
 let names = 0
 const freshName = () => `store-test-${++names}-${Math.random().toString(36).slice(2)}`
@@ -358,5 +358,32 @@ describe('two tabs on the same database (LFW-86)', () => {
 
         await settled(() => expect(sync.outbox).toEqual([]))
         expect(ticketById(created.id)?.id).toBe('t-9')
+    })
+
+    it('sends each queued change once when both come back online together (LFW-87)', async () => {
+        Object.defineProperty(navigator, 'locks', { value: fakeLocks(), configurable: true })
+        onTestFinished(() => void Reflect.deleteProperty(navigator, 'locks'))
+        const { other, net } = await openTwoTabs()
+        net.goOffline()
+        await updateTicket('t-1', { title: 'Edited' })
+        await other.createTicket({ project_id: 'p-1', title: 'Offline idea', description: '', status_id: null, assignee_id: null })
+
+        const edited = ticket({ title: 'Edited', version: 2 })
+        const made = ticket({ id: 't-9', title: 'Offline idea' })
+        const sent: string[] = []
+        const slowly = (what: string, row: object) => async () => {
+            sent.push(what)
+            await new Promise((resolve) => setTimeout(resolve, 20))
+            return ok(row)
+        }
+        stubFetch({
+            ...listRoutes([edited, made]),
+            'PUT /api/v1/tickets/t-1': slowly('edit', edited),
+            'POST /api/v1/tickets': slowly('create', made),
+        })
+        net.goOnline()
+
+        await settled(() => expect([sync.outbox, other.sync.outbox]).toEqual([[], []]))
+        expect(sent.toSorted()).toEqual(['create', 'edit'])
     })
 })

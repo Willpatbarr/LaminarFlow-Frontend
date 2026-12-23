@@ -3,7 +3,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { bodyOf, ok, problem, stubFetch } from '@/testing/fetch'
 
 import type { SyncChange } from './engine'
-import { deferred, docBody, listRoutes, manualConnectivity, manualTimer, ME, page, startEngine, ticket } from './testing/harness'
+import { webSendLock } from './sendLock'
+import { deferred, docBody, fakeLocks, listRoutes, manualConnectivity, manualTimer, ME, page, startEngine, ticket } from './testing/harness'
 import type { Ticket } from './types'
 
 afterEach(() => {
@@ -537,6 +538,28 @@ describe('two tabs on one queue, with an agent changing other fields (LFW-120)',
             tickets: [{ title: 'webe ticket 21 T1', description: 'T2 desc only', label_ids: ['l-ui'] }],
             outbox: [],
         })
+    })
+
+    it('a tab waits while another one sends, and sends what is left when that one stops (LFW-87)', async () => {
+        const server = ticketServer(ticket({ version: 3, title: 'T' }))
+        const locks = fakeLocks()
+        const one = await startEngine({ sendLock: webSendLock(locks, 'outbox') })
+        const two = await startEngine({ db: one.db, sendLock: webSendLock(locks, 'outbox') })
+
+        const release = server.hold()
+        await one.engine.updateTicket('t-1', { title: 'T1' })
+        await vi.waitFor(() => expect(server.puts).toHaveLength(1))
+        two.engine.retryNow()
+        // Not held up by it: only the sending waits.
+        await two.engine.idle()
+        expect(server.puts).toHaveLength(1)
+
+        // The first tab closes with its request unanswered.
+        await one.engine.stop()
+        await vi.waitFor(() => expect(server.puts).toHaveLength(2))
+        release()
+        await vi.waitFor(async () => expect((await local(one.db)).outbox).toEqual([]))
+        expect(server.now()).toMatchObject({ title: 'T1' })
     })
 
     it('an edit merged after one refusal is merged again after a second', async () => {

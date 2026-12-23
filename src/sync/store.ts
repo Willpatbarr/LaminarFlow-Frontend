@@ -18,6 +18,7 @@ import {
     type UpdateOptions,
 } from './engine'
 import type { SyncApi } from './remote'
+import { webSendLock } from './sendLock'
 import {
     browserVisibility,
     createSocket,
@@ -409,6 +410,8 @@ export function startSync(accountId: string, options: StartOptions = {}): Promis
             accountId,
             timer: options.timer,
             connectivity: options.connectivity ?? browserConnectivity,
+            // Only there on https and localhost; without it each tab sends for itself.
+            sendLock: navigator.locks && webSendLock(navigator.locks, `${dbName}-outbox`),
         })
         const connectivity = options.connectivity ?? browserConnectivity
         const socketOptions = options.socket ?? {}

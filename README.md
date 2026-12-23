@@ -214,10 +214,13 @@ simply dropped, and with edits queued behind it they become the ordinary
 "archived underneath you" conflict on the real ticket, whose panel offers "Keep
 mine as a new ticket".
 
-**Known limits.** **Two tabs each run their own engine over the same database
-and are not coordinated** - there is no lock or leader election, so both may send
-the same entry (the key makes that harmless for a create; an edit sent twice
-meets the server's version check). Hydration
+**Two tabs** each run their own engine over the same database, but only one sends
+at a time (LFW-87): a Web Lock (`sendLock.ts`) is held from choosing an entry until
+its answer is stored, so each entry is sent once.
+
+**Known limits.** In a browser without Web Locks two tabs are not coordinated, so
+both may send the same entry (the key makes that harmless for a create; an edit
+sent twice meets the server's version check). Hydration
 re-reads every list in full; the lists that take one project are read for five
 projects at a time. Creates and edits are sent while the lists are on the wire
 (the rows they land on are not overwritten by the older list); archives and
