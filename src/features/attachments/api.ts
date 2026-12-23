@@ -66,7 +66,9 @@ function failure(body: unknown, name: string): UploadFailure {
         return { ok: false, code, limitBytes: problem?.limit_bytes, message: attachmentTooLargeMessage(name, problem?.limit_bytes) }
     }
     if (code === 'attachment_type_not_allowed') {
-        return { ok: false, code, message: `${name} is a kind of file that cannot be attached (web pages, SVG, scripts, audio and video are refused).` }
+        // The server's detail lists the kinds it does accept.
+        const accepted = problem?.detail
+        return { ok: false, code, message: accepted ? `${name} cannot be attached: ${accepted}` : `${name} is a kind of file that cannot be attached.` }
     }
     if (code === 'not_found') {
         return { ok: false, code, message: 'This item is gone or you can no longer see it, so nothing was attached.' }
