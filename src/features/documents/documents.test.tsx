@@ -9,6 +9,8 @@ import { openApp, startAnonymous } from '@/testing/app'
 import { bodyOf, ok } from '@/testing/fetch'
 import { pickProject } from '@/testing/pickers'
 
+import { restoredContent } from './components/MadeAspectToast'
+
 // The document page through the real route tree, store and engine, with only
 // `fetch` stubbed (LAM-96).
 
@@ -512,6 +514,19 @@ describe('the New aspect menu (LFW-70)', () => {
     })
 })
 
+describe('restoredContent (LKIT-56)', () => {
+    const fields = [
+        { id: 'f-1', label: 'Context' },
+        { id: 'f-2', label: 'More' },
+    ]
+    it('keeps every field with text, in order, the later ones under their label', () => {
+        expect(restoredContent({ 'f-2': 'Two\n', 'f-1': 'One' }, fields)).toBe('One\n\n## More\n\nTwo')
+    })
+    it('heads a later field even when the first is empty, and keeps text under a key the type dropped', () => {
+        expect(restoredContent({ 'f-1': '  ', 'f-2': 'Two', old: 'Kept' }, fields)).toBe('## More\n\nTwo\n\nKept')
+    })
+})
+
 // LKIT-56: the page changes shape, so the toast says where the text went and offers the way back.
 describe('Make this an Aspect', () => {
     it('says where the text went, and Undo makes it a normal document again', async () => {
@@ -551,5 +566,91 @@ describe('Make this an Aspect', () => {
         await waitFor(() => expect(sent[1]).toMatchObject({ type: 'normal', aspect_type_id: null, body: { content: 'Words' } }))
         expect(await screen.findByRole('textbox', { name: 'Document text' })).toBeInTheDocument()
         expect(screen.queryByText('Made this an Aspect.')).not.toBeInTheDocument()
+    })
+
+    it('keeps the text of every field on Undo, words typed just before included (LKIT-56)', async () => {
+        const notes = doc({ id: 'd-1', title: 'Notes', version: 2, body: { content: 'Words' } })
+        const type = {
+            id: 'at-1',
+            name: 'Brief',
+            team_id: TEAM.id,
+            fields: [
+                { id: 'f-more', label: 'More', position: 2 },
+                { id: 'f-context', label: 'Context', position: 1 },
+                { id: 'f-last', label: 'Last', position: 3 },
+            ],
+        }
+        const sent: Record<string, unknown>[] = []
+        let stored: Record<string, unknown> = { ...notes }
+        await openApp('/documents/d-1', {
+            ...listRoutes([], [notes]),
+            'GET /api/v1/aspect-types': () => ok({ items: [type] }),
+            'GET /api/v1/aspect-types/at-1': () => ok(type),
+            'PUT /api/v1/documents/d-1': async (request) => {
+                const body = (await bodyOf(request)) as Record<string, unknown>
+                sent.push(body)
+                stored = { ...stored, ...body, version: (stored.version as number) + 1 }
+                return ok(docBody(stored))
+            },
+        })
+        const user = userEvent.setup()
+        await user.selectOptions(await screen.findByLabelText('Aspect type'), 'Brief')
+        await user.click(screen.getByRole('button', { name: 'Make this an Aspect' }))
+        expect(await screen.findByText('Made this an Aspect.')).toBeInTheDocument()
+
+        // Typed in the second field and saved.
+        await user.click(await screen.findByRole('textbox', { name: 'More' }))
+        await user.keyboard('Extra')
+        await user.tab()
+        await waitFor(() => expect(sent.at(-1)).toMatchObject({ body: { 'f-more': 'Extra' } }))
+        // Typed in the third, and Undo pressed before the autosave's pause is over.
+        await user.click(screen.getByRole('textbox', { name: 'Last' }))
+        await user.keyboard('End')
+        const toast = screen.getByText('Made this an Aspect.').closest('.toast') as HTMLElement
+        await user.click(within(toast).getByRole('button', { name: 'Undo' }))
+
+        await waitFor(() => expect(sent.at(-1)).toMatchObject({ type: 'normal', aspect_type_id: null }))
+        await waitFor(() => expect(sync.outbox).toEqual([]))
+        const restored = { content: 'Words\n\n## More\n\nExtra\n\n## Last\n\nEnd' }
+        expect(sent.at(-1)!.body).toEqual(restored)
+        expect(sync.documents.find((d) => d.id === 'd-1')?.body).toEqual(restored)
+    })
+
+    it('offers no Undo while the document cannot be edited (LKIT-56)', async () => {
+        const notes = doc({ id: 'd-1', title: 'Notes', version: 2, body: { content: 'Words' } })
+        const type = { id: 'at-1', name: 'Brief', team_id: TEAM.id, fields: [{ id: 'f-context', label: 'Context', position: 1 }] }
+        let stored: Record<string, unknown> = { ...notes }
+        let refuse = false
+        await openApp('/documents/d-1', {
+            ...listRoutes([], [notes]),
+            'GET /api/v1/aspect-types': () => ok({ items: [type] }),
+            'GET /api/v1/aspect-types/at-1': () => ok(type),
+            'PUT /api/v1/documents/d-1': async (request) => {
+                const body = (await bodyOf(request)) as Record<string, unknown>
+                if (refuse) {
+                    const theirs = docBody({ ...(stored as object), body: { 'f-context': 'Theirs' }, version: 9 })
+                    return new Response(
+                        JSON.stringify({ title: 'Conflict', status: 409, code: 'document_conflict', current: theirs, changed_at: new Date().toISOString() }),
+                        { status: 409, headers: { 'Content-Type': 'application/problem+json' } },
+                    )
+                }
+                stored = { ...stored, ...body, version: (stored.version as number) + 1 }
+                return ok(docBody(stored))
+            },
+        })
+        const user = userEvent.setup()
+        await user.selectOptions(await screen.findByLabelText('Aspect type'), 'Brief')
+        await user.click(screen.getByRole('button', { name: 'Make this an Aspect' }))
+        const toast = (await screen.findByText('Made this an Aspect.')).closest('.toast') as HTMLElement
+        expect(within(toast).getByRole('button', { name: 'Undo' })).toBeInTheDocument()
+        await waitFor(() => expect(sync.outbox).toEqual([]))
+
+        // The page is locked: a collision waits for a decision.
+        refuse = true
+        await user.click(await screen.findByRole('textbox', { name: 'Context' }))
+        await user.keyboard(' more')
+        await user.tab()
+        await screen.findByText(/Needs a decision/)
+        expect(within(toast).queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument()
     })
 })
