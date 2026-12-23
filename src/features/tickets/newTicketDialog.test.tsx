@@ -105,6 +105,34 @@ describe('keys in the New ticket dialog', () => {
     })
 })
 
+// LFW-90: a stray click threw away the half-written ticket.
+describe('a click outside the New ticket dialog', () => {
+    for (const field of ['Title', 'Description']) {
+        it(`does nothing while the ${field.toLowerCase()} holds text, and leaves the focus in it`, async () => {
+            const { user, dialog } = await openDialog()
+            const control = within(dialog).getByLabelText(field)
+            await user.click(control)
+            await user.type(control, 'Half a ticket')
+            await user.click(dialog.parentElement!)
+
+            expect(dialog).toBeInTheDocument()
+            expect(control).toHaveValue('Half a ticket')
+            expect(control).toHaveFocus()
+
+            // Leaving on purpose still works.
+            await user.keyboard('{Escape}')
+            expect(dialog).not.toBeInTheDocument()
+        })
+    }
+
+    it('closes it when nothing is typed', async () => {
+        const { user, dialog, title } = await openDialog()
+        await user.type(title, 'x{Backspace}')
+        await user.click(dialog.parentElement!)
+        expect(dialog).not.toBeInTheDocument()
+    })
+})
+
 describe('Create more', () => {
     it('stays open, clears the words, keeps the status, refocuses the title and says what it made', async () => {
         const { user, dialog, created, history, title } = await openDialog()

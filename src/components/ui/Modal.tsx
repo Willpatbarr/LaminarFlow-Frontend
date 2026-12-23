@@ -24,6 +24,9 @@ type ModalProps = {
      *  backdrop do nothing and there is no Cancel, so the confirm is the only
      *  way out. */
     persistent?: boolean
+    /** For a form with typed text in it: a click on the backdrop does nothing,
+     *  so a stray one loses no words. Cancel and Escape still close it. */
+    keepOnOutsideClick?: boolean
     /** Room for a form with a lot in it: wider. (Every modal scrolls its body on a short screen.) */
     wide?: boolean
     /** Something to read rather than to answer (a help sheet): no Cancel, only
@@ -74,6 +77,8 @@ export function Modal(props: ModalProps) {
         }
     })
 
+    const staysOnOutsideClick = () => props.persistent || props.keepOnOutsideClick
+
     function onKeyDown(event: KeyboardEvent) {
         if (event.key === 'Escape') {
             event.preventDefault()
@@ -100,8 +105,13 @@ export function Modal(props: ModalProps) {
             <div
                 class="modal__backdrop"
                 onKeyDown={onKeyDown}
+                onMouseDown={(event) => {
+                    // A click that does nothing must not take the focus either:
+                    // Escape and Tab are heard only from inside the dialog.
+                    if (event.target === event.currentTarget && staysOnOutsideClick()) event.preventDefault()
+                }}
                 onClick={(event) => {
-                    if (event.target === event.currentTarget && !props.persistent) props.onCancel()
+                    if (event.target === event.currentTarget && !staysOnOutsideClick()) props.onCancel()
                 }}
             >
                 <form
