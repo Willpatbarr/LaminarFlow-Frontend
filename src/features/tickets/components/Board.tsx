@@ -93,6 +93,9 @@ type Lift = {
 
 type Entry = { key: string; ticket: Ticket | null }
 
+/** How many tickets with no status the banner names before it says "and N more". */
+const NAMED_WITHOUT_STATUS = 5
+
 export function Board(props: BoardProps) {
     const [lift, setLift] = createSignal<Lift | null>(null)
     const [said, say] = createSignal('')
@@ -348,7 +351,7 @@ export function Board(props: BoardProps) {
                     <Show when={withoutStatus().length > 0}>
                         {withoutStatus().length} {withoutStatus().length === 1 ? 'ticket is' : 'tickets are'} not on this board because{' '}
                         {withoutStatus().length === 1 ? 'it has' : 'they have'} no status:{' '}
-                        <For each={withoutStatus()} keyed={(ticket) => ticket.id}>
+                        <For each={withoutStatus().slice(0, NAMED_WITHOUT_STATUS)} keyed={(ticket) => ticket.id}>
                             {(ticket, index) => (
                                 <>
                                     {index() > 0 ? ', ' : ''}
@@ -358,6 +361,8 @@ export function Board(props: BoardProps) {
                                 </>
                             )}
                         </For>
+                        {/* A project imported through the API can have many: the banner stays short (LFW-126). */}
+                        {withoutStatus().length > NAMED_WITHOUT_STATUS ? `, and ${withoutStatus().length - NAMED_WITHOUT_STATUS} more` : ''}
                         .
                     </Show>
                 </Banner>

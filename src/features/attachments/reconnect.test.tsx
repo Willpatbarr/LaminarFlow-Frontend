@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 import { connectSyncToSession, sync, wipeLocalData } from '@/sync'
 import { FakeWebSocket } from '@/sync/testing/fakeSocket'
-import { doc, docBody, listRoutes, ticket } from '@/sync/testing/harness'
+import { deferred, doc, docBody, listRoutes, ticket } from '@/sync/testing/harness'
 import { openApp, startAnonymous } from '@/testing/app'
 import { ok } from '@/testing/fetch'
 
@@ -75,4 +75,33 @@ it.each([
     const section = within(screen.getByRole('region', { name: links }))
     expect(await section.findByRole('link', { name: link })).toBeInTheDocument()
     expect(screen.queryByText(/Could not load the/)).toBeNull()
+})
+
+it('does not ask a second time when the feed goes live while the page\'s first load is on the wire (LFW-126)', async () => {
+    const asked: string[] = []
+    const attachments = deferred<void>()
+    const links = deferred<void>()
+    const routes = {
+        ...listRoutes([ticket({ id: 't-1' })]),
+        'POST /api/v1/attachments/list': () => {
+            asked.push('attachments')
+            return attachments.promise.then(() => ok({ items: [file], next_cursor: null }))
+        },
+        'GET /api/v1/tickets/t-1': () => {
+            asked.push('links')
+            return links.promise.then(() => ok({ ...ticket({ id: 't-1' }), archived_at: null, documents: [] }))
+        },
+    }
+    await openApp('/tickets/t-1', routes)
+    await waitFor(() => expect(sync.connection).toBe('connecting'))
+    await waitFor(() => expect(asked.toSorted()).toEqual(['attachments', 'links']))
+
+    // A fresh page load: the feed goes live while the page's own first requests are out.
+    FakeWebSocket.last.hello()
+    await waitFor(() => expect(sync.connection).toBe('live'))
+    attachments.resolve()
+    links.resolve()
+    expect(await screen.findByText('plan.pdf')).toBeInTheDocument()
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(asked.toSorted()).toEqual(['attachments', 'links'])
 })

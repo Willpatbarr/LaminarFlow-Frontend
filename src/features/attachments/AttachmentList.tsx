@@ -54,13 +54,16 @@ export function AttachmentList(props: Props) {
     let announcementTimer: ReturnType<typeof setTimeout> | undefined
     let input: HTMLInputElement | undefined
     let latest = 0
+    // Requests on the wire.
+    let loading = 0
     let seq = 0
 
     async function reload() {
         const owner = untrack(() => ownerOf(props.parent))
         if (isTempId(idOf(owner))) return
         const ticket = ++latest
-        const result = await listAttachments(owner)
+        loading++
+        const result = await listAttachments(owner).finally(() => loading--)
         if (ticket !== latest) return
         if (result.ok) {
             setItems(result.data)
@@ -91,7 +94,10 @@ export function AttachmentList(props: Props) {
         },
     )
 
-    onBackLive(() => void reload())
+    onBackLive(
+        () => void reload(),
+        () => loading > 0,
+    )
 
     // An image pasted into one of the page's editors.
     // (Not on mount: the effect above has just loaded the list, LAM-164.)

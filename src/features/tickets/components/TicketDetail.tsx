@@ -623,7 +623,7 @@ function TicketEditor(props: TicketEditorProps) {
                     {/* The page's heading, for screen readers: on screen the title is the box
                         below. In the side panel the list's h1 is the page's (LFW-119). */}
                     <Show when={!props.panel}>
-                        <h1 class="visually-hidden">{props.ticket.title}</h1>
+                        <h1 class="visually-hidden">{props.ticket.title.trim() || 'Untitled ticket'}</h1>
                     </Show>
                     <TicketId ticket={props.ticket} page />
                     {/* A textarea that grows with its text, so a long title wraps instead of

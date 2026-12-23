@@ -633,6 +633,13 @@ describe('the ticket page', () => {
         await vi.waitFor(() => expect(headings()).toEqual(['Write the inbox']))
     })
 
+    it('names an untitled ticket in its h1 (LFW-126)', async () => {
+        const { routes } = editable({ 'POST /api/v1/tickets/list': () => page([ticket({ version: 3, title: '' })]) })
+        await open('/tickets/t-1', routes)
+        await screen.findByRole('textbox', { name: 'Title' })
+        expect(screen.getAllByRole('heading', { level: 1 }).map((h) => h.textContent)).toEqual(['Untitled ticket'])
+    })
+
     it('leaves the h1 to the list when shown in the side panel (LFW-119)', async () => {
         const { routes } = editable()
         await open('/tickets?ticket=t-1', routes)

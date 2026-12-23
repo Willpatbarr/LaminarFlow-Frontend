@@ -38,6 +38,8 @@ export function createLinkFeed<T extends Item>(options: FeedOptions<T>) {
     const [problem, setProblem] = createSignal<string | null>(null)
     const [loadProblem, setLoadProblem] = createSignal(false)
     let latest = 0
+    // Requests on the wire.
+    let loading = 0
 
     const ownerId = () => resolveId(options.owner())
     const ready = () => !isTempId(ownerId())
@@ -46,7 +48,8 @@ export function createLinkFeed<T extends Item>(options: FeedOptions<T>) {
         const id = untrack(ownerId)
         if (isTempId(id)) return
         const ticket = ++latest
-        const result = await options.load(id)
+        loading++
+        const result = await options.load(id).finally(() => loading--)
         if (ticket !== latest) return
         if (result.ok) {
             setServer(result.data)
@@ -78,7 +81,10 @@ export function createLinkFeed<T extends Item>(options: FeedOptions<T>) {
         },
     )
 
-    onBackLive(() => void reload())
+    onBackLive(
+        () => void reload(),
+        () => loading > 0,
+    )
 
     const items = createMemo(() => {
         const gone = removed()
