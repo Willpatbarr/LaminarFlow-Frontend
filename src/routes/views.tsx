@@ -146,7 +146,8 @@ export function ViewsPage() {
 // then makes that the pick. Nothing is shown of its own.
 // The server is asked first: nothing announces that somebody else deleted a view, so
 // this device's copy may be of one that is gone (LFW-71). The copy is what opens when
-// the server cannot say.
+// the server cannot say. With no copy either, the first list of views decides: until it
+// is in, the page is still loading, not "not found" (LFW-104).
 export function ViewPage() {
     usePageTitle(() => 'Views')
     const params = useParams<{ id: string }>()
@@ -157,6 +158,8 @@ export function ViewPage() {
         const said = answer()?.view
         return asking() || said === null ? undefined : (savedViewById(params.id) ?? said)
     }
+    const listing = () => !sync.hydrated && sync.hydration !== 'failed'
+    const loading = () => asking() || (answer()?.view === undefined && !view() && listing())
 
     createEffect(
         () => (busy() ? null : params.id),
@@ -185,9 +188,9 @@ export function ViewPage() {
     return (
         <Show when={session.status !== 'unknown'}>
           <PageLayout>
-            <section aria-busy={asking() ? 'true' : undefined}>
+            <section aria-busy={loading() ? 'true' : undefined}>
                 <Show
-                    when={!asking() && !view()}
+                    when={!loading() && !view()}
                     fallback={
                         <p class="visually-hidden" role="status">
                             Opening view…
