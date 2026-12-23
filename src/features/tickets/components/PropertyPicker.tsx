@@ -18,7 +18,7 @@ import './PropertyPicker.css'
 // The button shows the property's name and its value. Pressing it opens a
 // Popover (`presentation="auto"`: a popover on a desktop, a bottom sheet on a
 // phone) with a search box, the options, and, for epics, sprints and
-// milestones, "Create new…" at the foot. Choosing an option saves it at once
+// milestones, "New …" at the foot. Choosing an option saves it at once
 // and closes the list; the button's accessible name is "Status: In Progress".
 
 export type PickerOption = { value: string; label: string }
@@ -43,7 +43,7 @@ type PropertyPickerProps = {
     error?: string
     /** A line under the property, read with it: "Also in Sprint 4". */
     note?: string
-    /** "Create new epic…": offered at the foot of the list. */
+    /** "New epic…": offered at the foot of the list. */
     create?: { label: string; onCreate: () => void }
     /** Receives a handle to open the list from outside (the `S` shortcut). */
     register?: (handle: PropertyHandle) => void

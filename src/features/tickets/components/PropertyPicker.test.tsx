@@ -47,11 +47,11 @@ describe('PropertyPicker', () => {
         expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
     })
 
-    it('offers "Create new…" inside the list and closes it', async () => {
+    it('offers "New …" inside the list and closes it', async () => {
         const onCreate = vi.fn()
-        const { user } = setup({ create: { label: 'Create new epic…', onCreate } })
+        const { user } = setup({ create: { label: 'New epic…', onCreate } })
         await user.click(screen.getByRole('button', { name: 'Epic: None' }))
-        await user.click(await screen.findByRole('button', { name: 'Create new epic…' }))
+        await user.click(await screen.findByRole('button', { name: 'New epic…' }))
         expect(onCreate).toHaveBeenCalledOnce()
         expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
     })

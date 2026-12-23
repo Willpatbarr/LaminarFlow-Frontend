@@ -163,7 +163,7 @@ test('an epic made inside the Epic picker is given to the ticket, with no loose 
     await expect(page.getByRole('button', { name: /^New (epic|sprint|milestone) for this ticket$/ })).toHaveCount(0)
     await property(page, 'Epic').click()
     await page.getByRole('searchbox', { name: 'Search epic' }).fill('Onb')
-    await page.getByRole('button', { name: 'Create new epic…' }).click()
+    await page.getByRole('button', { name: 'New epic…' }).click()
     const dialog = page.getByRole('dialog', { name: 'New epic' })
     await dialog.getByLabel('Name').fill('Onboarding')
     await dialog.getByRole('button', { name: 'Create epic' }).click()
@@ -182,7 +182,7 @@ test('a sprint made inside the Sprint picker is joined by the ticket, and it sur
     await connectionIs(page, 'Connected')
 
     await property(page, 'Sprint').click()
-    await page.getByRole('button', { name: 'Create new sprint…' }).click()
+    await page.getByRole('button', { name: 'New sprint…' }).click()
     const dialog = page.getByRole('dialog', { name: 'New sprint' })
     await dialog.getByLabel('Name').fill('Sprint Alpha')
     await dialog.getByRole('button', { name: 'Create sprint' }).click()

@@ -163,11 +163,11 @@ describe('the ticket page pickers', () => {
     })
 })
 
-// LAM-231: "Create new …" inside a picker makes the item and gives it to this ticket.
+// LAM-231: "New …" inside a picker makes the item and gives it to this ticket.
 describe('making an epic, sprint, milestone or label from a picker', () => {
     async function createFrom(user: ReturnType<typeof userEvent.setup>, property: string, kind: string, name: string) {
         await user.click(await screen.findByRole('button', { name: new RegExp(`^${property}:`) }))
-        await user.click(await screen.findByRole('button', { name: `Create new ${kind}…` }))
+        await user.click(await screen.findByRole('button', { name: `New ${kind}…` }))
         const dialog = await screen.findByRole('dialog', {}, { timeout: 10_000 })
         await user.type(within(dialog).getByLabelText('Name'), name)
         await user.click(within(dialog).getByRole('button', { name: `Create ${kind}` }))
@@ -285,7 +285,7 @@ describe('making an epic, sprint, milestone or label from a picker', () => {
         })
         const user = userEvent.setup()
         await user.click(await screen.findByRole('button', { name: /^Sprint:/ }))
-        await user.click(await screen.findByRole('button', { name: 'Create new sprint…' }))
+        await user.click(await screen.findByRole('button', { name: 'New sprint…' }))
         const dialog = await screen.findByRole('dialog')
         await user.type(within(dialog).getByLabelText('Name'), 'Never')
         await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))

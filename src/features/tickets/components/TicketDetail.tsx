@@ -707,7 +707,7 @@ function TicketEditor(props: TicketEditorProps) {
                         noneLabel="None"
                         options={epicOptions()}
                         disabled={locked()}
-                        create={{ label: 'Create new epic…', onCreate: () => setMakingParent('epic') }}
+                        create={{ label: 'New epic…', onCreate: () => setMakingParent('epic') }}
                         onChange={(value) => void updateTicket(id(), { epic_id: value || null })}
                         error={refused()?.fields.epic}
                     />
@@ -717,7 +717,7 @@ function TicketEditor(props: TicketEditorProps) {
                         noneLabel="None"
                         options={sprintOptions()}
                         disabled={locked()}
-                        create={{ label: 'Create new sprint…', onCreate: () => setMakingParent('sprint') }}
+                        create={{ label: 'New sprint…', onCreate: () => setMakingParent('sprint') }}
                         note={otherSprints()}
                         onChange={(value) => void updateTicket(id(), { sprint_ids: withFirstSprint(value) })}
                     />
@@ -727,7 +727,7 @@ function TicketEditor(props: TicketEditorProps) {
                         noneLabel="None"
                         options={milestoneOptions()}
                         disabled={locked()}
-                        create={{ label: 'Create new milestone…', onCreate: () => setMakingParent('milestone') }}
+                        create={{ label: 'New milestone…', onCreate: () => setMakingParent('milestone') }}
                         onChange={(value) => void updateTicket(id(), { milestone_id: value || null })}
                         error={refused()?.fields.milestone}
                     />

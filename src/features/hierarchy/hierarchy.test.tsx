@@ -320,7 +320,7 @@ describe('tickets with no parent', () => {
         )
         const user = userEvent.setup()
         await openProperty(user, 'Epic')
-        await user.click(screen.getByRole('button', { name: 'Create new epic…' }))
+        await user.click(screen.getByRole('button', { name: 'New epic…' }))
         const dialog = await screen.findByRole('dialog')
         await user.type(within(dialog).getByLabelText('Name'), 'Onboarding')
         await user.click(within(dialog).getByRole('button', { name: 'Create epic' }))
