@@ -331,11 +331,23 @@ describe('the delete preview', () => {
         )
         expect(
             await within(dialog).findByText(
-                "3 tickets and 1 archived ticket are deleted for good, with all comments and files. So are the project's epic and 2 sprints. Its 2 boards, document folder and 3 saved views, including other people's, are deleted too, and its box comes off every dashboard.",
+                "3 tickets and 1 archived ticket are deleted for good, with all comments and files. So are the project's epic and 2 sprints. Its 2 boards, document folder and 3 saved views are deleted too, and its box comes off every dashboard.",
             ),
         ).toBeInTheDocument()
         expect(within(dialog).getByText('Its 2 documents are kept, in Core, outside any folder.')).toBeInTheDocument()
         expect(within(dialog).getByLabelText('Type Launch to delete it')).toBeInTheDocument()
+    })
+
+    it.each([
+        [3, 2, "Its board and 3 saved views, including other people's, are deleted too"],
+        [3, 1, "Its board and 3 saved views, including someone else's, are deleted too"],
+        [1, 1, "Its board and saved view, which is someone else's, are deleted too"],
+        [2, 0, 'Its board and 2 saved views are deleted too'],
+    ])('with %i saved views, %i of them not mine, says whose they are', async (views, others, sentence) => {
+        const { dialog } = await openWith(() => preview({ saved_views: views, saved_views_others: others }))
+        expect(
+            await within(dialog).findByText(`This project has no tickets. ${sentence}, and its box comes off every dashboard.`),
+        ).toBeInTheDocument()
     })
 
     it('says what goes with a project of no tickets', async () => {
@@ -347,12 +359,9 @@ describe('the delete preview', () => {
         ).toBeInTheDocument()
     })
 
-    it.each([
-        ['has no preview (404)', oldBackend],
-        ['answers without the counts', () => ok({})],
-    ])('falls back to asking for one open ticket when the server %s', async (_, answer) => {
+    it('falls back to asking for one open ticket when the server has no preview (404)', async () => {
         const seen: unknown[] = []
-        const { dialog } = await openWith(answer, seen)
+        const { dialog } = await openWith(oldBackend, seen)
         await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Delete project' })).toBeEnabled())
         expect(within(dialog).queryByRole('textbox')).toBeNull()
         expect(seen).toEqual([{ filter: { field: 'project', op: 'eq', value: PROJECT.id }, limit: 1 }])
@@ -362,6 +371,10 @@ describe('the delete preview', () => {
         ['the server fails', () => problem(500, 'internal')],
         ['there is no connection', () => Promise.reject(new TypeError('Failed to fetch'))],
         ['the project is gone', () => problem(404, 'project_not_found')],
+        ['the answer has no counts', () => ok({})],
+        ['a count is not a number', () => preview({ open: '3' as unknown as number })],
+        ['a count is missing', () => ok({ tickets: { open: 0, archived: 0 }, epics: 0 })],
+        ['saved_views_others is not a number', () => preview({ saved_views_others: -1 })],
     ])('asks for the name when %s', async (_, answer) => {
         const seen: unknown[] = []
         const { dialog } = await openWith(answer as () => Response, seen)
