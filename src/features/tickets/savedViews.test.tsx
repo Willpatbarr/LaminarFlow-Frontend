@@ -282,6 +282,33 @@ describe('a changed view', () => {
         await vi.waitFor(() => expect(screen.queryByText(/has changed/)).not.toBeInTheDocument())
     })
 
+    it('Save changes says the view is saved, each time, and keeps the focus on the view\'s name (LFW-107)', async () => {
+        await open('/views/sv-mine', [MINE], {
+            'PUT /api/v1/saved-views/sv-mine': async (request) =>
+                ok({ ...MINE, config: ((await bodyOf(request)) as { config: unknown }).config }),
+        })
+        const user = userEvent.setup()
+        await screen.findByRole('region', { name: 'No epic' })
+        const region = document.querySelector('.saved-view-bar > [aria-live="polite"]')!
+        expect(region).toHaveTextContent('')
+        const said: string[] = []
+        const watcher = new MutationObserver(() => said.push(region.textContent ?? ''))
+        watcher.observe(region, { childList: true, characterData: true, subtree: true })
+
+        for (const [group, times] of [['Assignee', 1], ['Status', 2]] as const) {
+            await user.selectOptions(screen.getByLabelText('Group by'), group)
+            const button = await screen.findByRole('button', { name: 'Save changes' })
+            button.focus()
+            await user.keyboard('{Enter}')
+
+            await vi.waitFor(() => expect(said.filter((text) => text === 'View saved.')).toHaveLength(times))
+            expect(screen.queryByText(/has changed/)).not.toBeInTheDocument()
+            expect(document.activeElement).toHaveTextContent('Saved view: My todo (private)')
+            expect(document.activeElement).toHaveClass('saved-view-bar__name')
+        }
+        watcher.disconnect()
+    })
+
     it('offers no Save changes on a view that is someone else\'s', async () => {
         await open('/views/sv-team', [TEAMS])
         const user = userEvent.setup()
@@ -327,6 +354,21 @@ describe('saving a view', () => {
         expect(new URLSearchParams(history.get().split('?')[1]).get('view')).toBeTruthy()
         expect(await screen.findByRole('link', { name: 'Fresh, team view' })).toBeInTheDocument()
         expect(screen.queryByText(/has changed/)).not.toBeInTheDocument()
+    })
+
+    it('says the view is saved, and gives the focus back to Save view (LFW-107)', async () => {
+        await open('/tickets', [], {
+            'POST /api/v1/saved-views': () => ok(view({ id: 'sv-new', name: 'Fresh', is_shared: false })),
+        })
+        const user = userEvent.setup()
+        await screen.findByRole('region', { name: 'To Do' })
+
+        await user.click(screen.getByRole('button', { name: 'Save view' }))
+        const dialog = await screen.findByRole('dialog', { name: 'Save list view' })
+        await user.type(within(dialog).getByLabelText('Name'), 'Fresh{Enter}')
+
+        expect((await screen.findByText('View saved.')).closest('[aria-live="polite"]')).not.toBeNull()
+        expect(screen.getByRole('button', { name: 'Save view' })).toHaveFocus()
     })
 
     it('is private unless the team is chosen, and refuses a blank name', async () => {

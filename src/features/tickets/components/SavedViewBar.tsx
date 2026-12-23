@@ -65,8 +65,21 @@ export function SavedViewBar(props: SavedViewBarProps) {
         return found !== undefined && isChanged(found, props.config)
     }
 
+    const [announcement, setAnnouncement] = createSignal('')
+    let name: HTMLParagraphElement | undefined
+
+    async function saveChanges(found: SavedView) {
+        // "Save changes" goes away with its bar: the view's name takes the focus (LFW-107).
+        name?.focus()
+        // Emptied first, so that a second save is announced too.
+        setAnnouncement('')
+        const saved = await updateSavedView(found.id, { config: toSavedConfig(props.config, props.layout) })
+        if (saved) setAnnouncement('View saved.')
+    }
+
     async function save(input: { name: string; is_shared: boolean; team_id?: string }) {
         setSaving(false)
+        setAnnouncement('')
         const created = await createSavedView({
             team_id: input.team_id ?? props.teamId!,
             project_id: props.projectId,
@@ -77,6 +90,7 @@ export function SavedViewBar(props: SavedViewBarProps) {
             config: toSavedConfig(props.config, props.layout),
         })
         props.onSaved(created)
+        setAnnouncement('View saved.')
     }
 
     return (
@@ -96,7 +110,13 @@ export function SavedViewBar(props: SavedViewBarProps) {
             <Show when={view()}>
                 {(found) => (
                     <div class="saved-view-bar__row">
-                        <p class="saved-view-bar__name t-meta">
+                        <p
+                            ref={(el) => {
+                                name = el
+                            }}
+                            class="saved-view-bar__name t-meta"
+                            tabindex="-1"
+                        >
                             Saved view: <strong>{found().name}</strong> ({found().is_shared ? 'team' : 'private'})
                         </p>
                     </div>
@@ -110,11 +130,7 @@ export function SavedViewBar(props: SavedViewBarProps) {
                             <button
                                 type="button"
                                 class="saved-view-bar__link"
-                                onClick={() =>
-                                    void updateSavedView(found().id, {
-                                        config: toSavedConfig(props.config, props.layout),
-                                    })
-                                }
+                                onClick={() => void saveChanges(found())}
                             >
                                 Save changes
                             </button>{' '}
@@ -125,6 +141,9 @@ export function SavedViewBar(props: SavedViewBarProps) {
                     </Banner>
                 )}
             </Show>
+            <div class="visually-hidden" aria-live="polite" aria-atomic="true">
+                {announcement()}
+            </div>
             <Show when={saving()}>
                 <SaveViewDialog
                     layout={props.layout}
