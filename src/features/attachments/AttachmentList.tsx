@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/Button'
 import { Modal } from '@/components/ui/Modal'
 import { loadMembers, memberName } from '@/features/members/members'
 import { RelativeTime } from '@/features/tickets/components/RelativeTime'
-import { isTempId, onBackLive, resolveId } from '@/sync'
+import { isTempId, onAttachmentEvent, onBackLive, resolveId } from '@/sync'
 
 import { deleteAttachment, humanSize, listAttachments, uploadAttachment, type Attachment, type AttachmentParent } from './api'
 import { oversizeMessage } from './limits'
@@ -19,7 +19,8 @@ import './attachments.css'
 */
 // Files are not synced: this list is asked for from the server (on opening, when
 // the tab is shown again or the connection returns, after an upload or delete here
-// or from an editor) and an upload or delete is a request whose answer is shown.
+// or from an editor, and when the live feed announces one for this ticket or
+// document, LFW-102) and an upload or delete is a request whose answer is shown.
 // Nothing is queued, so with no connection the section says so instead of
 // pretending. Any member who can see the page may delete any of its attachments (the server enforces it).
 //
@@ -98,6 +99,14 @@ export function AttachmentList(props: Props) {
         () => void reload(),
         () => loading > 0,
     )
+
+    // A teammate's upload or delete (LFW-102); our own arrives too and costs one read.
+    const offAttachments = onAttachmentEvent((event) => {
+        const owner = untrack(() => ownerOf(props.parent))
+        const ours = owner.ticketId !== undefined ? event.ticketId === owner.ticketId : event.documentId === owner.documentId
+        if (ours) void reload()
+    })
+    onCleanup(offAttachments)
 
     // An image pasted into one of the page's editors.
     // (Not on mount: the effect above has just loaded the list, LAM-164.)
