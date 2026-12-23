@@ -1,13 +1,13 @@
 import { memoryHistory } from '@solidjs/router'
 import { ICON_PATHS } from '@/components/ui/icons/Icon'
-import { render, screen, within } from '@solidjs/testing-library'
+import { cleanup, render, screen, within } from '@solidjs/testing-library'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { refresh } from '@/features/auth'
 import { createAppRouter } from '@/router'
-import { connectSyncToSession, sync, wipeLocalData } from '@/sync'
-import { BOARD, listRoutes, ME, page, ticket } from '@/sync/testing/harness'
+import { connectSyncToSession, stopSync, sync, wipeLocalData } from '@/sync'
+import { BOARD, deferred, listRoutes, ME, page, ticket } from '@/sync/testing/harness'
 import { bodyOf, ok, problem, stubFetch } from '@/testing/fetch'
 import { ALL_PERMISSIONS } from '@/testing/permissions'
 
@@ -173,6 +173,62 @@ describe('a view somebody else changed', () => {
         })
 
         await vi.waitFor(() => expect(history.get()).toContain('view=sv-team'))
+    })
+})
+
+// The device has been here before, so its projects are on disk, but the server's list of
+// views is still on its way (LFW-104).
+describe('a link to a view made since the last visit', () => {
+    async function openAgain(answer: () => Response) {
+        await open('/tickets', [])
+        await vi.waitFor(() => expect(sync.hydrated).toBe(true))
+        cleanup()
+        disconnect()
+        await stopSync()
+        disconnect = connectSyncToSession()
+
+        const listed = deferred()
+        const asked = vi.fn(answer)
+        const history = await open('/views/sv-team', [], {
+            'POST /api/v1/saved-views/list': () => listed.promise,
+            'GET /api/v1/saved-views/sv-team': asked,
+        })
+        await vi.waitFor(() => expect(asked).toHaveBeenCalled())
+        return { history, listed }
+    }
+    const notFound = () => screen.queryByRole('heading', { name: 'View not found' })
+
+    it('opens it from the server\'s own answer, before the list is in', async () => {
+        const { history } = await openAgain(() => ok(TEAMS))
+
+        await vi.waitFor(() => expect(history.get()).toContain('view=sv-team'))
+        expect(sync.hydrated).toBe(false)
+    })
+
+    it('says View not found as soon as the server says so, before the list is in', async () => {
+        await openAgain(() => problem(404, 'saved_view_not_found'))
+
+        await vi.waitFor(() => expect(notFound()).toBeInTheDocument())
+        expect(sync.hydrated).toBe(false)
+    })
+
+    it('goes on loading when the server did not say, and opens it once the list has it', async () => {
+        const { history, listed } = await openAgain(() => problem(503, 'service_unavailable'))
+
+        await new Promise((resolve) => setTimeout(resolve, 100))
+        expect(notFound()).not.toBeInTheDocument()
+        expect(screen.getByText('Opening view…')).toBeInTheDocument()
+
+        listed.resolve(page([TEAMS]))
+        await vi.waitFor(() => expect(history.get()).toContain('view=sv-team'))
+    })
+
+    it('says View not found when the server did not say and the list does not have it', async () => {
+        const { listed } = await openAgain(() => problem(503, 'service_unavailable'))
+
+        listed.resolve(page([]))
+
+        await vi.waitFor(() => expect(notFound()).toBeInTheDocument())
     })
 })
 
