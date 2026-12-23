@@ -1,12 +1,12 @@
-import { screen, waitFor, within } from '@solidjs/testing-library'
+import { cleanup, screen, waitFor, within } from '@solidjs/testing-library'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { connectSyncToSession, wipeLocalData } from '@/sync'
+import { connectSyncToSession, stopSync, sync, wipeLocalData } from '@/sync'
 import { FakeWebSocket } from '@/sync/testing/fakeSocket'
 import { BOARD, listRoutes, page, TEAM, ticket } from '@/sync/testing/harness'
 import { openApp, ME_BODY } from '@/testing/app'
-import { bodyOf, ok } from '@/testing/fetch'
+import { bodyOf, ok, problem } from '@/testing/fetch'
 import { ALL_PERMISSIONS } from '@/testing/permissions'
 
 import { columnsShowing, deletedToast, restoredColumns } from './DeletedStatusToast'
@@ -343,14 +343,17 @@ describe('delete', () => {
         // LAM-202: no other column holds a done status, so the server makes one for it.
         const added = { id: 'c-added', board_id: 'b-1', name: 'Done', position: 4, is_visible: true, status_ids: ['s-done-2'] }
         const afterCreate = { ...afterDelete, columns: [...afterDelete.columns, added] }
+        let onServer = BOARD
         await openApp(SETTINGS, {
             ...listRoutes([], [], [BOARD]),
             [`DELETE ${BASE}/s-done`]: (request) => {
                 deleteQuery = new URL(request.url).search
+                onServer = afterDelete
                 return new Response(null, { status: 204 })
             },
             [`POST ${BASE}`]: async (request) => {
                 made = await bodyOf(request)
+                onServer = afterCreate
                 return ok({ ...TEAM.statuses[2], id: 's-done-2' }, 201)
             },
             'DELETE /api/v1/boards/b-1/columns/c-added': () => {
@@ -361,7 +364,7 @@ describe('delete', () => {
                 columnCalls.push(`c-done ${JSON.stringify(await bodyOf(request))}`)
                 return ok(BOARD)
             },
-            'GET /api/v1/boards/b-1': () => ok(BOARD),
+            'GET /api/v1/boards/b-1': () => ok(onServer),
         })
         await screen.findByLabelText('Name of Done')
         await waitFor(() => expect(FakeWebSocket.instances.length).toBeGreaterThan(0))
@@ -383,6 +386,145 @@ describe('delete', () => {
 
         // Back in the column that showed it, and the column made for it is gone.
         await waitFor(() => expect(columnCalls).toEqual(['delete c-added', 'c-done {"status_ids":["s-done-2"]}']))
+    })
+
+    // The server state for the Undo tests below: the delete and the create change the board.
+    function undoServer(options: { refuseDelete?: boolean; refuseCreate?: boolean; afterCreate?: typeof BOARD } = {}) {
+        const calls: string[] = []
+        const afterDelete = { ...BOARD, columns: BOARD.columns.map((column) => (column.id === 'c-done' ? { ...column, status_ids: [] } : column)) }
+        const added = { id: 'c-added', board_id: 'b-1', name: 'Done', position: 4, is_visible: true, status_ids: ['s-done-2'] }
+        let onServer = BOARD
+        const routes = {
+            ...listRoutes([], [], [BOARD]),
+            [`DELETE ${BASE}/s-done`]: () => {
+                calls.push('delete')
+                if (options.refuseDelete) return problem(403, 'forbidden')
+                onServer = afterDelete
+                return new Response(null, { status: 204 })
+            },
+            [`POST ${BASE}`]: () => {
+                calls.push('create')
+                if (options.refuseCreate) return problem(403, 'forbidden')
+                onServer = options.afterCreate ?? { ...afterDelete, columns: [...afterDelete.columns, added] }
+                return ok({ ...TEAM.statuses[2], id: 's-done-2' }, 201)
+            },
+            'DELETE /api/v1/boards/b-1/columns/c-added': () => {
+                calls.push('delete c-added')
+                return new Response(null, { status: 204 })
+            },
+            'PUT /api/v1/boards/b-1/columns/c-done/statuses': async (request: Request) => {
+                calls.push(`c-done ${JSON.stringify(await bodyOf(request))}`)
+                return ok(BOARD)
+            },
+            'PUT /api/v1/boards/b-1/columns/c-added/statuses': async (request: Request) => {
+                calls.push(`c-added ${JSON.stringify(await bodyOf(request))}`)
+                return ok(BOARD)
+            },
+            'GET /api/v1/boards/b-1': () => ok(onServer),
+        }
+        return { routes, calls }
+    }
+
+    it('withdraws a delete still waiting offline: the same status comes back and nothing is sent (LKIT-34)', async () => {
+        const user = userEvent.setup()
+        const { routes, calls } = undoServer()
+        await openApp(SETTINGS, routes)
+        await screen.findByLabelText('Name of Done')
+        const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+
+        await user.click(screen.getByRole('button', { name: 'Delete Done' }))
+        expect(await screen.findByText('Deleted status “Done”')).toBeInTheDocument()
+        await waitFor(() => expect(rows().map(nameOf)).toEqual(['To Do', 'In Progress']))
+        await user.click(screen.getByRole('button', { name: 'Undo' }))
+
+        await waitFor(() => expect(sync.outbox).toEqual([]))
+        expect(rows().map(nameOf)).toEqual(['To Do', 'In Progress', 'Done'])
+        expect(sync.statuses.map((status) => status.id)).toContain('s-done')
+        online.mockRestore()
+        window.dispatchEvent(new Event('online'))
+        await new Promise((resolve) => setTimeout(resolve, 50))
+        expect(calls).toEqual([])
+        expect(screen.queryByText(/Could not finish/)).not.toBeInTheDocument()
+    })
+
+    it('withdraws a delete the server refused, instead of making a second status (LKIT-34)', async () => {
+        const user = userEvent.setup()
+        const { routes, calls } = undoServer({ refuseDelete: true })
+        await openApp(SETTINGS, routes)
+        await screen.findByLabelText('Name of Done')
+
+        await user.click(screen.getByRole('button', { name: 'Delete Done' }))
+        await waitFor(() => expect(sync.outbox.map((entry) => entry.state)).toEqual(['failed']))
+        await user.click(screen.getByRole('button', { name: 'Undo' }))
+
+        await waitFor(() => expect(sync.outbox).toEqual([]))
+        expect(sync.statuses.filter((status) => status.name === 'Done').map((status) => status.id)).toEqual(['s-done'])
+        expect(calls).toEqual(['delete'])
+    })
+
+    it('says so when the status made again is refused, instead of stopping quietly (LKIT-34)', async () => {
+        const user = userEvent.setup()
+        const { routes, calls } = undoServer({ refuseCreate: true })
+        await openApp(SETTINGS, routes)
+        await screen.findByLabelText('Name of Done')
+
+        await user.click(screen.getByRole('button', { name: 'Delete Done' }))
+        await waitFor(() => expect(calls).toEqual(['delete']))
+        await waitFor(() => expect(sync.outbox).toEqual([]))
+        await user.click(screen.getByRole('button', { name: 'Undo' }))
+
+        expect(await screen.findByText('Could not finish undoing the delete of “Done”')).toBeInTheDocument()
+        expect(calls).toEqual(['delete', 'create'])
+    })
+
+    it('reads the board from the server after making the status again, without waiting for the feed (LKIT-34)', async () => {
+        const user = userEvent.setup()
+        const { routes, calls } = undoServer()
+        await openApp(SETTINGS, routes)
+        await screen.findByLabelText('Name of Done')
+
+        await user.click(screen.getByRole('button', { name: 'Delete Done' }))
+        await waitFor(() => expect(calls).toEqual(['delete']))
+        await waitFor(() => expect(sync.outbox).toEqual([]))
+        await user.click(screen.getByRole('button', { name: 'Undo' }))
+
+        // No board frame arrives: the GET is what shows where the server put it.
+        await waitFor(() => expect(calls).toEqual(['delete', 'create', 'delete c-added', 'c-done {"status_ids":["s-done-2"]}']))
+        expect(screen.queryByText(/Could not finish/)).not.toBeInTheDocument()
+    })
+
+    it('leaves a board as the server placed the status when the column that showed it is gone (LKIT-34)', async () => {
+        const user = userEvent.setup()
+        // Someone deleted the emptied Done column before the Undo.
+        const without = { ...BOARD, columns: [...BOARD.columns.filter((column) => column.id !== 'c-done'), { id: 'c-added', board_id: 'b-1', name: 'Done', position: 4, is_visible: true, status_ids: ['s-done-2'] }] }
+        const { routes, calls } = undoServer({ afterCreate: without })
+        await openApp(SETTINGS, routes)
+        await screen.findByLabelText('Name of Done')
+
+        await user.click(screen.getByRole('button', { name: 'Delete Done' }))
+        await waitFor(() => expect(calls).toEqual(['delete']))
+        await waitFor(() => expect(sync.outbox).toEqual([]))
+        await user.click(screen.getByRole('button', { name: 'Undo' }))
+
+        await waitFor(() => expect(rows().map(nameOf)).toEqual(['To Do', 'In Progress', 'Done']))
+        await waitFor(() => expect(sync.outbox).toEqual([]))
+        await new Promise((resolve) => setTimeout(resolve, 50))
+        expect(calls).toEqual(['delete', 'create'])
+    })
+
+    it('asks first before the server\'s lists have come in, when the tickets held may not be all (LKIT-34)', async () => {
+        const user = userEvent.setup()
+        await openApp(SETTINGS, listRoutes([]))
+        await screen.findByLabelText('Name of Done')
+        // A warm start: what is on this device shows, and the lists are still on the wire.
+        await stopSync()
+        cleanup()
+        await openApp(SETTINGS, { ...listRoutes([]), 'POST /api/v1/tickets/list': () => new Promise<Response>(() => {}) })
+        await screen.findByLabelText('Name of Done')
+        expect(sync.hydrated).toBe(false)
+
+        await user.click(screen.getByRole('button', { name: 'Delete Done' }))
+        expect(await screen.findByRole('dialog', { name: /Delete .Done./ })).toBeInTheDocument()
     })
 
     it('still asks before deleting a status open tickets use', async () => {

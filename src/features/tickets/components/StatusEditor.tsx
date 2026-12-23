@@ -118,11 +118,12 @@ export function StatusEditor(props: StatusEditorProps) {
     }
 
     // Nothing open uses it: deleted at once, with an Undo toast (LKIT-34). Archived
-    // tickets in it go where a person would most likely have sent them. In use, or the
-    // team's last status: the dialog asks first.
+    // tickets in it go where a person would most likely have sent them. In use, the
+    // team's last status, or before the server's lists have come in (the tickets held
+    // may not be all of them yet): the dialog asks first.
     function askDelete(status: Status) {
         const choices = statuses().filter((other) => other.id !== status.id && !isTempId(other.id))
-        if (using(status.id) === 0 && choices.length > 0) void confirmDelete(status, defaultMoveTarget(status, choices) || null, true)
+        if (sync.hydrated && using(status.id) === 0 && choices.length > 0) void confirmDelete(status, defaultMoveTarget(status, choices) || null, true)
         else setDeleting(status)
     }
 
