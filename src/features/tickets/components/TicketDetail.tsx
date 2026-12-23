@@ -485,7 +485,7 @@ function TicketEditor(props: TicketEditorProps) {
         if (!found) return
         if (found.kind === 'archive') {
             // As archiving does: leave first, the row is about to disappear.
-            navigate('/tickets')
+            navigate('/tickets', { state: { focusHeading: true } })
             await retry(found.entryId)
             return
         }
@@ -557,7 +557,8 @@ function TicketEditor(props: TicketEditorProps) {
         // Leave first: the row disappears the moment it is archived, and this
         // page would show "not found" for a frame on the way out.
         const archiving = { ...props.ticket }
-        navigate('/tickets')
+        // The button goes with this page: the list's heading takes the focus (LFW-127).
+        navigate('/tickets', { state: { focusHeading: true } })
         void archiveWithUndo(archiving)
     }
 

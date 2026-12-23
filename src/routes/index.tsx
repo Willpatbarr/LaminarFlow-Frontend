@@ -1,5 +1,5 @@
 import { useLocation, useNavigate } from '@solidjs/router'
-import { createEffect, Show } from 'solid-js'
+import { createEffect, Show, untrack } from 'solid-js'
 
 import { session } from '@/features/auth'
 import { Dashboard } from '@/features/dashboard/components/Dashboard'
@@ -44,5 +44,8 @@ export function HomePage() {
 /** `/tickets`: the ticket list. */
 export function TicketsPage() {
     usePageTitle(() => 'Tickets')
-    return <TicketList viewer={viewer()} loading={session.status === 'unknown'} />
+    // Read once, on arrival: the list may rewrite the address (its team) at once (LFW-127).
+    const location = useLocation<{ focusHeading?: boolean } | undefined>()
+    const focusHeading = untrack(() => location.state?.focusHeading === true)
+    return <TicketList viewer={viewer()} loading={session.status === 'unknown'} focusHeading={focusHeading} />
 }

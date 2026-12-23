@@ -1,5 +1,5 @@
 import { useLocation, useNavigate } from '@solidjs/router'
-import { createEffect, createMemo, createSignal, For, Match, onCleanup, Show, Switch } from 'solid-js'
+import { createEffect, createMemo, createSignal, For, Match, onCleanup, onSettled, Show, Switch } from 'solid-js'
 
 import { Button } from '@/components/ui/Button'
 import { PageLayout } from '@/components/ui/PageLayout'
@@ -60,6 +60,9 @@ type TicketListProps = {
     loading?: boolean
     /** The title's level. A page that already has its own h1 (the project page) passes 'h2'. */
     heading?: 'h1' | 'h2'
+    /** Arriving from a ticket just archived: the button pressed went with its page, so
+     *  the focus starts on this page's heading rather than nowhere (LFW-127). */
+    focusHeading?: boolean
 }
 
 // "Tickets", at the level the page needs (one h1 per page). On its own page
@@ -90,11 +93,21 @@ const headersFor = (columns: string[]) => [...columns.map((field) => fieldLabel(
 // because it is the only thing that knows where those sit. The page does not
 // rearrange when the tickets arrive.
 export function TicketList(props: TicketListProps) {
+    let heading: HTMLHeadingElement | undefined
+    onSettled(() => {
+        if (props.focusHeading) heading?.focus()
+    })
     return (
         <Show
             when={props.heading === 'h2'}
             fallback={
-                <PageLayout title={<h1 class="t-screen-title tickets__heading">Tickets</h1>}>
+                <PageLayout
+                    title={
+                        <h1 ref={(el) => (heading = el)} class="t-screen-title tickets__heading" tabindex="-1">
+                            Tickets
+                        </h1>
+                    }
+                >
                     <TicketListBody {...props} />
                 </PageLayout>
             }
