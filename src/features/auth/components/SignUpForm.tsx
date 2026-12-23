@@ -133,6 +133,7 @@ export function SignUpForm(props: SignUpFormProps) {
                 type="password"
                 name="password"
                 autocomplete="new-password"
+                hint="At least 10 characters."
                 ref={(el) => (passwordEl = el)}
                 value={password()}
                 onInput={(value) => {

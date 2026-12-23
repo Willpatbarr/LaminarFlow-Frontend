@@ -84,6 +84,14 @@ describe('SignUpForm', () => {
         expect(screen.getByLabelText('Password')).not.toHaveAttribute('aria-invalid')
     })
 
+    it('shows the password rule before the first try (LKIT-27)', () => {
+        render(() => <SignUpForm onSuccess={vi.fn()} />)
+
+        const password = screen.getByLabelText('Password')
+        expect(password).toHaveAccessibleDescription('At least 10 characters.')
+        expect(password).not.toHaveAttribute('aria-invalid')
+    })
+
     it('password_too_short lands on the password field', async () => {
         stubFetch({ 'POST /api/v1/auth/register': () => problem(422, 'password_too_short') })
         render(() => <SignUpForm onSuccess={vi.fn()} />)
