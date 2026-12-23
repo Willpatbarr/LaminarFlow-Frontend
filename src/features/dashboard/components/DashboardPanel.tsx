@@ -142,7 +142,7 @@ function Projects(props: { board: DashboardBoard; projects: () => readonly Box[]
                     <PanelRow
                         title={project().name}
                         detail={team(project().team_id)}
-                        icon="folder"
+                        icon="project"
                         onClick={() => {
                             // Empty: its pieces are the person's to pick, in the panel that opens next.
                             const hue = nextHue(props.projects().map((box) => box.hue))

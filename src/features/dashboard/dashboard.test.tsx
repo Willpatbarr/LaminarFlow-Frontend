@@ -2,6 +2,7 @@ import { screen, waitFor, within } from '@solidjs/testing-library'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { ICON_PATHS } from '@/components/ui/icons/Icon'
 import { connectSyncToSession, wipeLocalData } from '@/sync'
 import { FakeWebSocket } from '@/sync/testing/fakeSocket'
 import { listRoutes, page, PROJECT, TEAM, ticket } from '@/sync/testing/harness'
@@ -103,6 +104,9 @@ describe('the dashboard', () => {
         const panel = await screen.findByRole('dialog', { name: 'Add a project' })
         // Every team's projects, by name, with their team.
         expect(within(panel).getAllByRole('button').map((b) => b.textContent)).toEqual(['Done', 'Garden PlanGarden', 'LaunchCore'])
+        // A project wears the project icon; the folder is only for document folders (LKIT-1).
+        const icon = within(panel).getByRole('button', { name: /Garden Plan/ }).querySelector('svg path')
+        expect(icon).toHaveAttribute('d', ICON_PATHS.project)
         await user.click(within(panel).getByRole('button', { name: /Garden Plan/ }))
 
         const added = await screen.findByRole('dialog', { name: 'Add to Garden Plan' })
