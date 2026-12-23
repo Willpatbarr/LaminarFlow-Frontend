@@ -85,6 +85,7 @@ export function RequestReviewDialog(props: Props) {
             cancel="Cancel"
             confirmDisabled={!valid() || busy()}
             onConfirm={() => void send()}
+            discard={note().trim() !== '' ? 'Discard this review request?' : undefined}
             onCancel={props.onClose}
         >
             <div class="review-dialog">

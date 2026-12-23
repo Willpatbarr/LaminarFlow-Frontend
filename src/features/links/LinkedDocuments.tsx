@@ -219,6 +219,7 @@ function NewLinkedDocument(props: NewLinkedDocumentProps) {
             confirm="Create and link"
             confirmDisabled={blocked()}
             onConfirm={() => void create()}
+            discard={title().trim() !== '' ? 'Discard this document?' : undefined}
             onCancel={props.onClose}
         >
             <Input label="Title" value={title()} onInput={setTitle} required error={over()} />

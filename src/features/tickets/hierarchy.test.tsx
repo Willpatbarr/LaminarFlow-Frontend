@@ -289,6 +289,8 @@ describe('making an epic, sprint, milestone or label from a picker', () => {
         const dialog = await screen.findByRole('dialog')
         await user.type(within(dialog).getByLabelText('Name'), 'Never')
         await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+        // A name was typed, so Cancel asks first (LKIT-53).
+        await user.click(within(await screen.findByRole('dialog', { name: 'Discard this sprint?' })).getByRole('button', { name: 'Discard' }))
         await vi.waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
         await expectProperty('Sprint', 'None')
         expect(made).toBe(0)

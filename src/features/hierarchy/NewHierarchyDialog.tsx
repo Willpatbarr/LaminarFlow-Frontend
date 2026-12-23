@@ -103,6 +103,7 @@ export function NewHierarchyDialog(props: NewHierarchyDialogProps) {
             confirm={`Create ${info().singular}`}
             confirmDisabled={blocked()}
             onConfirm={() => void create()}
+            discard={name().trim() !== '' || description().trim() !== '' ? `Discard this ${info().singular}?` : undefined}
             onCancel={props.onClose}
         >
             <Show when={!props.fixed && (sync.projects.length > 1 || !projectId())}>

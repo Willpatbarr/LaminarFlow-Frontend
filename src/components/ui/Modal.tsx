@@ -1,5 +1,5 @@
 import { Portal, type JSX } from '@solidjs/web'
-import { createUniqueId, onSettled, Show } from 'solid-js'
+import { createSignal, createUniqueId, onSettled, Show } from 'solid-js'
 
 import { Button } from './Button'
 import './Modal.css'
@@ -24,9 +24,11 @@ type ModalProps = {
      *  backdrop do nothing and there is no Cancel, so the confirm is the only
      *  way out. */
     persistent?: boolean
-    /** For a form with typed text in it: a click on the backdrop does nothing,
-     *  so a stray one loses no words. Cancel and Escape still close it. */
-    keepOnOutsideClick?: boolean
+    /** For a form with typed text in it: the question Cancel and Escape ask
+     *  before the words are thrown away ("Discard this ticket?"), and a click on
+     *  the backdrop does nothing, so a stray one loses no words (LFW-90, LKIT-53).
+     *  Leave it undefined while there is nothing to lose. */
+    discard?: string
     /** Room for a form with a lot in it: wider. (Every modal scrolls its body on a short screen.) */
     wide?: boolean
     /** Something to read rather than to answer (a help sheet): no Cancel, only
@@ -40,7 +42,7 @@ type ModalProps = {
     /** Keys pressed anywhere in the form, for a shortcut that confirms. */
     onKeyDown?: (event: KeyboardEvent) => void
     onConfirm: () => void
-    /** Also called for Escape and a click on the backdrop. */
+    /** Also called for Escape and a click on the backdrop (after `discard` is answered). */
     onCancel: () => void
 }
 
@@ -77,12 +79,19 @@ export function Modal(props: ModalProps) {
         }
     })
 
-    const staysOnOutsideClick = () => props.persistent || props.keepOnOutsideClick
+    const staysOnOutsideClick = () => props.persistent || props.discard !== undefined
+
+    // Asking "Discard this …?" over the form, while it holds typed words.
+    const [asking, setAsking] = createSignal(false)
+    function cancel() {
+        if (props.discard !== undefined) setAsking(true)
+        else props.onCancel()
+    }
 
     function onKeyDown(event: KeyboardEvent) {
         if (event.key === 'Escape') {
             event.preventDefault()
-            if (!props.persistent) props.onCancel()
+            if (!props.persistent && !asking()) cancel()
             return
         }
         if (event.key !== 'Tab' || !panel) return
@@ -101,77 +110,95 @@ export function Modal(props: ModalProps) {
     }
 
     return (
-        <Portal>
-            <div
-                class="modal__backdrop"
-                onKeyDown={onKeyDown}
-                onMouseDown={(event) => {
-                    // A click that does nothing must not take the focus either:
-                    // Escape and Tab are heard only from inside the dialog.
-                    if (event.target === event.currentTarget && staysOnOutsideClick()) event.preventDefault()
-                }}
-                onClick={(event) => {
-                    if (event.target === event.currentTarget && !staysOnOutsideClick()) props.onCancel()
-                }}
-            >
-                <form
-                    ref={(el) => {
-                        panel = el
+        <>
+            <Portal>
+                <div
+                    class="modal__backdrop"
+                    onKeyDown={onKeyDown}
+                    onMouseDown={(event) => {
+                        // A click that does nothing must not take the focus either:
+                        // Escape and Tab are heard only from inside the dialog.
+                        if (event.target === event.currentTarget && staysOnOutsideClick()) event.preventDefault()
                     }}
-                    class="modal"
-                    data-wide={props.wide ? '' : undefined}
-                    role="dialog"
-                    aria-modal="true"
-                    aria-labelledby={titleId}
-                    aria-describedby={props.consequence ? consequenceId : props.describedBy}
-                    onKeyDown={props.onKeyDown}
-                    onSubmit={(event) => {
-                        event.preventDefault()
-                        if (!props.confirmDisabled) props.onConfirm()
+                    onClick={(event) => {
+                        if (event.target === event.currentTarget && !staysOnOutsideClick()) props.onCancel()
                     }}
                 >
-                    <div class="modal__body">
-                        <h2 id={titleId} class="modal__title t-section">
-                            {props.title}
-                        </h2>
-                        <Show when={props.consequence}>
-                            <p id={consequenceId} class="modal__consequence t-meta">
-                                {props.consequence}
-                            </p>
-                        </Show>
-                        {props.children}
-                    </div>
-                    <div class="modal__footer">
-                        <Show when={!props.persistent && !props.informational}>
+                    <form
+                        ref={(el) => {
+                            panel = el
+                        }}
+                        class="modal"
+                        data-wide={props.wide ? '' : undefined}
+                        role="dialog"
+                        aria-modal="true"
+                        aria-labelledby={titleId}
+                        aria-describedby={props.consequence ? consequenceId : props.describedBy}
+                        onKeyDown={props.onKeyDown}
+                        onSubmit={(event) => {
+                            event.preventDefault()
+                            if (!props.confirmDisabled) props.onConfirm()
+                        }}
+                    >
+                        <div class="modal__body">
+                            <h2 id={titleId} class="modal__title t-section">
+                                {props.title}
+                            </h2>
+                            <Show when={props.consequence}>
+                                <p id={consequenceId} class="modal__consequence t-meta">
+                                    {props.consequence}
+                                </p>
+                            </Show>
+                            {props.children}
+                        </div>
+                        <div class="modal__footer">
+                            <Show when={!props.persistent && !props.informational}>
+                                <Button
+                                    ref={(el) => {
+                                        cancelButton = el
+                                    }}
+                                    variant="ghost"
+                                    onClick={cancel}
+                                >
+                                    {props.cancel ?? 'Cancel'}
+                                </Button>
+                            </Show>
                             <Button
                                 ref={(el) => {
-                                    cancelButton = el
+                                    confirmButton = el
                                 }}
-                                variant="ghost"
-                                onClick={() => props.onCancel()}
+                                type="submit"
+                                variant={props.destructive ? 'danger' : 'primary'}
+                                disabled={props.confirmDisabled}
+                                keyShortcuts={props.confirmKeys}
                             >
-                                {props.cancel ?? 'Cancel'}
+                                {props.confirm}
                             </Button>
-                        </Show>
-                        <Button
-                            ref={(el) => {
-                                confirmButton = el
-                            }}
-                            type="submit"
-                            variant={props.destructive ? 'danger' : 'primary'}
-                            disabled={props.confirmDisabled}
-                            keyShortcuts={props.confirmKeys}
-                        >
-                            {props.confirm}
-                        </Button>
-                        <Show when={props.confirmHint}>
-                            <kbd class="shortcut-hint modal__hint t-meta" aria-hidden="true">
-                                {props.confirmHint}
-                            </kbd>
-                        </Show>
-                    </div>
-                </form>
-            </div>
-        </Portal>
+                            <Show when={props.confirmHint}>
+                                <kbd class="shortcut-hint modal__hint t-meta" aria-hidden="true">
+                                    {props.confirmHint}
+                                </kbd>
+                            </Show>
+                        </div>
+                    </form>
+                </div>
+            </Portal>
+            <Show when={asking() && props.discard}>
+                {(question) => (
+                    <Modal
+                        title={question()}
+                        consequence="What you typed will be lost."
+                        confirm="Discard"
+                        cancel="Keep editing"
+                        destructive
+                        onConfirm={() => {
+                            setAsking(false)
+                            props.onCancel()
+                        }}
+                        onCancel={() => setAsking(false)}
+                    />
+                )}
+            </Show>
+        </>
     )
 }
