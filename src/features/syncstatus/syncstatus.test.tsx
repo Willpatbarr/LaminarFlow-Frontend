@@ -326,6 +326,100 @@ describe('logging out', () => {
         expect(history.get()).toBe('/tickets?team=team-1')
     })
 
+    it('counts the listed tickets\' changes, not the tickets, against the total (LKIT-41)', async () => {
+        let puts = 0
+        await openApp('/tickets', {
+            ...listRoutes([ticket()]),
+            ...loggedOut,
+            'PUT /api/v1/tickets/t-1': () => {
+                puts++
+                return new Promise<Response>(() => {})
+            },
+        })
+        await screen.findByRole('link', { name: /Write the outbox/ })
+        await editTitle('Edited')
+        // The first is on the wire, so the second is queued behind it: two changes, one ticket.
+        await vi.waitFor(() => expect(puts).toBe(1))
+        await updateTicket('t-1', { description: 'And more' })
+        expect(sync.outbox).toHaveLength(2)
+
+        await userEvent.setup().click(screen.getByRole('button', { name: 'Sign out' }))
+        const dialog = screen.getByRole('dialog', { name: 'Sign out?' })
+        expect(dialog).toHaveTextContent('You have 2 changes')
+        expect(within(dialog).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['EditedWaiting to sync (2 changes)'])
+        expect(dialog).not.toHaveTextContent(/other change/)
+    })
+
+    it('resends refused changes too, and says when the cause is not the connection (LKIT-41)', async () => {
+        let puts = 0
+        await openApp('/tickets', {
+            ...listRoutes([ticket()]),
+            ...loggedOut,
+            'PUT /api/v1/tickets/t-1': () => {
+                puts++
+                return problem(422, 'validation_failed')
+            },
+        })
+        await screen.findByRole('link', { name: /Write the outbox/ })
+        await editTitle('Edited')
+        await vi.waitFor(() => expect(sync.outbox.map((entry) => entry.state)).toEqual(['failed']))
+        const user = userEvent.setup()
+
+        await user.click(screen.getByRole('button', { name: 'Sign out' }))
+        const dialog = screen.getByRole('dialog', { name: 'Sign out?' })
+        await user.click(within(dialog).getByRole('button', { name: 'Try again now' }))
+        expect(await within(dialog).findByText(/the server didn't accept some changes/, undefined, { timeout: 3000 })).toBeInTheDocument()
+        expect(puts).toBe(2)
+    })
+
+    it('says to sign in again when the session has ended, without waiting (LKIT-41)', async () => {
+        await openApp('/tickets', {
+            ...listRoutes([ticket()]),
+            ...loggedOut,
+            'PUT /api/v1/tickets/t-1': () => problem(401, 'unauthorized'),
+        })
+        await screen.findByRole('link', { name: /Write the outbox/ })
+        await editTitle('Edited')
+        await vi.waitFor(() => expect(sync.paused).toBe(true))
+        const user = userEvent.setup()
+
+        await user.click(screen.getByRole('button', { name: 'Sign out' }))
+        const dialog = screen.getByRole('dialog', { name: 'Sign out?' })
+        await user.click(within(dialog).getByRole('button', { name: 'Try again now' }))
+        expect(await within(dialog).findByText(/session has ended. Sign in again/, undefined, { timeout: 3000 })).toBeInTheDocument()
+    })
+
+    it('keeps the focus on Try again now while it tries, and says when it closes by itself (LKIT-41)', async () => {
+        let down = true
+        const answer = deferred()
+        await openApp('/tickets', {
+            ...listRoutes([ticket()]),
+            ...loggedOut,
+            'PUT /api/v1/tickets/t-1': async (request) => {
+                if (down) throw new TypeError('Failed to fetch')
+                const body = await bodyOf(request)
+                await answer.promise
+                return ok(ticket({ ...(body as object), version: 2, updated_by: ME }))
+            },
+        })
+        await screen.findByRole('link', { name: /Write the outbox/ })
+        await editTitle('Edited')
+        await vi.waitFor(() => expect(sync.outbox[0]?.attempts).toBe(1))
+        const user = userEvent.setup()
+
+        await user.click(screen.getByRole('button', { name: 'Sign out' }))
+        const dialog = screen.getByRole('dialog', { name: 'Sign out?' })
+        down = false
+        await user.click(within(dialog).getByRole('button', { name: /Try again now/ }))
+        const button = within(dialog).getByRole('button', { name: 'Trying…' })
+        expect(button).toHaveFocus()
+        expect(button).toHaveAttribute('aria-disabled', 'true')
+
+        answer.resolve(new Response(null))
+        await vi.waitFor(() => expect(screen.queryByRole('dialog', { name: 'Sign out?' })).not.toBeInTheDocument())
+        expect(screen.getByText("Everything is synced. You're still signed in.")).toBeInTheDocument()
+    })
+
     it('counts the changes the list does not name', () => {
         expect(othersLine(2, 3)).toBe('And 1 other change.')
         expect(othersLine(1, 4)).toBe('And 3 other changes.')

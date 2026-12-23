@@ -30,6 +30,9 @@ type ButtonProps = {
     keyShortcuts?: string
     /** Receives the <button>, so a dialog can put focus on it. */
     ref?: (el: HTMLButtonElement) => void
+    /** Busy for a moment: said to be unavailable, but it keeps the focus (a
+     *  disabled button drops it). The click handler must ignore clicks meanwhile. */
+    busy?: boolean
 }
 
 // The four skins of the Button variants specimen. `variant` arrived with the
@@ -48,6 +51,7 @@ export function Button(props: ButtonProps) {
             aria-describedby={describedBy ?? props.describedBy}
             aria-label={props['aria-label']}
             aria-keyshortcuts={props.keyShortcuts}
+            aria-disabled={props.busy ? 'true' : undefined}
             onClick={props.onClick}
         >
             {props.children}
