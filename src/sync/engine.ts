@@ -1875,11 +1875,16 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
 
     // ── resolving parked entries ────────────────────────────────────────────
 
+    // Another tab has it on the wire (LFW-123): the server may apply it whatever this
+    // tab does, so it is not discarded, retried or resolved from here until its answer
+    // is stored. A parked entry never carries the mark (settle clears it).
+    const sentElsewhere = (entry: OutboxEntry) => entry.state === 'pending' && entry.sending_at !== undefined
+
     async function retry(entryId: number): Promise<boolean> {
         if (!isRunning() || entryId === inFlight) return false
         const found = await db.write(async (tx) => {
             const entry = await tx.outbox.get(entryId)
-            if (!entry || entryId === inFlight) return false
+            if (!entry || entryId === inFlight || sentElsewhere(entry)) return false
             await tx.outbox.put({
                 ...entry,
                 // "Mine wins" is still conditional: it names the version the
@@ -1932,7 +1937,7 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
         if (!isRunning() || entryId === inFlight) return false
         const found = await db.write(async (tx) => {
             const entry = await tx.outbox.get(entryId)
-            if (!entry || entryId === inFlight) return false
+            if (!entry || entryId === inFlight || sentElsewhere(entry)) return false
             await dropFrom(tx, entry)
             return true
         })
@@ -1947,7 +1952,7 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
         if (!isRunning() || entryId === inFlight) return { found: false, kept: false }
         const result = await db.write(async (tx) => {
             const entry = await tx.outbox.get(entryId)
-            if (!entry || entryId === inFlight) return { found: false, kept: false }
+            if (!entry || entryId === inFlight || sentElsewhere(entry)) return { found: false, kept: false }
             const rules = rulesFor(entry.entity)
             const partial =
                 entry.kind === 'update' &&
@@ -2003,7 +2008,7 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
         if (!isRunning() || entryId === inFlight) return null
         const created = await db.write(async (tx) => {
             const entry = await tx.outbox.get(entryId)
-            if (!entry || entryId === inFlight) return null
+            if (!entry || entryId === inFlight || sentElsewhere(entry)) return null
             if ((entry.kind !== 'update' && entry.kind !== 'unarchive') || entry.state !== 'conflict') return null
             // The row is the user's version: the server's copy with every
             // entry of theirs replayed on top, the ones behind the conflict

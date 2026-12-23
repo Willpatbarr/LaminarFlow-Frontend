@@ -583,6 +583,31 @@ describe('two tabs on one queue, with an agent changing other fields (LFW-120)',
         expect(await local(one.db)).toMatchObject({ tickets: [{ title: 'T1', description: 'From tab two' }], outbox: [] })
     })
 
+    it('an entry another tab is sending cannot be discarded, retried or resolved from this one', async () => {
+        const server = ticketServer(ticket({ version: 3, title: 'T' }))
+        const locks = fakeLocks()
+        const one = await startEngine({ sendLock: webSendLock(locks, 'outbox'), connectivity: manualConnectivity(false).connectivity })
+        const two = await startEngine({ db: one.db, sendLock: webSendLock(locks, 'outbox') })
+
+        const release = server.hold()
+        await one.engine.updateTicket('t-1', { title: 'T1' })
+        two.engine.retryNow()
+        await vi.waitFor(() => expect(server.puts).toHaveLength(1))
+        const [entry] = (await local(one.db)).outbox
+
+        // The other tab has it on the wire: the server may apply it whatever this tab does.
+        expect(await one.engine.discard(entry.id)).toBe(false)
+        expect(await one.engine.retry(entry.id)).toBe(false)
+        expect(await one.engine.keepTheirs(entry.id)).toEqual({ found: false, kept: false })
+        expect(await one.engine.keepAsNew(entry.id)).toBeNull()
+        expect((await local(one.db)).outbox).toHaveLength(1)
+
+        release()
+        await vi.waitFor(async () => expect((await local(one.db)).outbox).toEqual([]))
+        expect(server.now()).toMatchObject({ title: 'T1' })
+        expect((await local(one.db)).tickets[0]).toMatchObject({ title: 'T1' })
+    })
+
     it('an entry a closed tab left on the wire is not folded into: it may have been applied (LFW-123)', async () => {
         const server = ticketServer(ticket({ version: 3, title: 'T', description: '' }))
         const one = await startEngine()
