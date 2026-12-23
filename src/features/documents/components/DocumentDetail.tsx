@@ -355,6 +355,8 @@ function DocumentEditor(props: DocumentEditorProps) {
     return (
         <div class="document document--page">
             <div class="document__main">
+                {/* The page's heading, for screen readers: on screen the title is the box below (LFW-119). */}
+                <h1 class="visually-hidden">{props.doc.title.trim() || 'Untitled'}</h1>
                 <input
                     class="document__title"
                     aria-label="Document title"
