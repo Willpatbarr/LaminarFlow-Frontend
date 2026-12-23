@@ -177,6 +177,16 @@ suite("describe", () => {
     ).toBe("Ann made this a normal document");
   });
 
+  it("says the old title too, so it can be put back (LFW-110)", () => {
+    const retitled = (summary_before: string | null, summary_after: string | null) =>
+      describe(entry({ kind: "field_changed", field: "title", summary_before, summary_after }), names);
+    expect(retitled("Old", "New")).toBe('Ann changed the title from "Old" to "New"');
+    // A document can lose its title, or have had none.
+    expect(retitled("Old", "")).toBe('Ann changed the title from "Old" to nothing');
+    expect(retitled("", "New")).toBe('Ann changed the title to "New"');
+    expect(retitled(null, "New")).toBe('Ann changed the title to "New"');
+  });
+
   it("says which sprint a ticket joined or left, by the name stored at the time", () => {
     expect(
       describe(

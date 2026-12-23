@@ -47,7 +47,7 @@ test('a change and a comment made with my own token name the token', async ({ pa
     await openTicket(page, ticket.id, 'After the agent')
 
     const activity = page.getByRole('region', { name: 'Activity' })
-    await expect(activity.getByText('You (via token e2e agent) changed the title to "After the agent"')).toBeVisible()
+    await expect(activity.getByText('You (via token e2e agent) changed the title from "Before the agent" to "After the agent"')).toBeVisible()
     // Made by hand (through the session): no token named.
     await expect(activity.getByText('You created this ticket')).toBeVisible()
     const comments = page.getByRole('region', { name: /Comments/ })
