@@ -108,7 +108,7 @@ import { identifierOf, isTempId } from './types'
 ║      ticketHead, archiveOnHold, unsyncedCount    a ticket's queue head; whether its archive is parked; how many changes are unsent
 ║      createTeam, createProject                   first-run setup; online only
 ║      deleteProject                               for good, once the server says so (LFW-2)
-║      projectHasTicketsOnServer, unsentForProject  what the delete dialog asks first
+║      projectDeletePreview, projectHasTicketsOnServer, unsentForProject  what the delete dialog asks first
 ║      joinTeam                                    enter a team's invite code (ADR 0009); online only
 ║      startSync, stopSync, wipeLocalData          lifecycle (called from session.ts)
 ║      sync.connection                              the change feed's state, for the indicator
@@ -1294,10 +1294,45 @@ export async function deleteProject(projectId: string): Promise<void> {
     await caughtUp()
 }
 
+/** What deleting a project would take, as the server counts it, archived tickets included. */
+export interface DeletePreview {
+    tickets: { open: number; archived: number }
+    epics: number
+    sprints: number
+    milestones: number
+    boards: number
+    folders: number
+    saved_views: number
+    documents_kept: number
+}
+
+const PREVIEW_COUNTS = ['epics', 'sprints', 'milestones', 'boards', 'folders', 'saved_views', 'documents_kept'] as const
+
+/** The server's count of what deleting the project would take (GET .../delete-preview). Null
+ *  from a server without it, which answers its path 404 like any unknown one, or one whose
+ *  answer lacks a count: the caller then falls back to `projectHasTicketsOnServer`. Throws when
+ *  it cannot say: an `ApiProblem` (`project_not_found` among them), or the fetch's own error
+ *  with no connection. */
+export async function projectDeletePreview(projectId: string): Promise<DeletePreview | null> {
+    const active = running()
+    const { data, error, response } = await active.api.GET('/api/v1/projects/{id}/delete-preview', {
+        params: { path: { id: projectId } },
+    })
+    if (!data) {
+        if (classify(response) === 'not_found' && toProblem(response, error).code !== 'project_not_found') return null
+        directFailure(response, error)
+    }
+    const counted = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value >= 0
+    const answer = data as Partial<DeletePreview>
+    if (!answer.tickets || !counted(answer.tickets.open) || !counted(answer.tickets.archived)) return null
+    if (!PREVIEW_COUNTS.every((field) => counted(answer[field]))) return null
+    return answer as DeletePreview
+}
+
 /** Whether the server holds any open ticket of the project (one asked for, not all). For the
  *  delete dialog, whose local count can be behind the server. Throws when it cannot say:
- *  an `ApiProblem`, or the fetch's own error with no connection. No API lists archived
- *  tickets, so those are not seen here. */
+ *  an `ApiProblem`, or the fetch's own error with no connection. No list shows archived
+ *  tickets, so those are not seen here: for a server without `projectDeletePreview`. */
 export async function projectHasTicketsOnServer(projectId: string): Promise<boolean> {
     const active = running()
     const { data, error, response } = await active.api.POST('/api/v1/tickets/list', {

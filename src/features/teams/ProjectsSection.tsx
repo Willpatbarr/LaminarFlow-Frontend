@@ -5,7 +5,16 @@ import { Input } from '@/components/ui/Input'
 import { Modal } from '@/components/ui/Modal'
 import { denial } from '@/features/auth'
 import { KEY_HINT_EDIT, KEY_TAKEN, keyLetters, keyProblem, projectFailure } from '@/features/hierarchy/projectKey'
-import { deleteProject, projectHasTicketsOnServer, renameProject, sync, unsentForProject, type Project } from '@/sync'
+import {
+    deleteProject,
+    projectDeletePreview,
+    projectHasTicketsOnServer,
+    renameProject,
+    sync,
+    unsentForProject,
+    type DeletePreview,
+    type Project,
+} from '@/sync'
 
 import { refusedName } from '../tickets/components/FirstRunSetup'
 import { nameCount, overMessage } from '../tickets/limits'
@@ -21,9 +30,9 @@ import '../tickets/components/StatusEditor.css'
 // As the Swift app's team settings: each project with its letters and Edit, which changes
 // the name and the letters together. Edit is a direct call (it needs a connection), so the
 // server's answer is shown in the dialog, which stays open until it is saved. Delete is the
-// same: it says what goes and what stays, asks for the name when the project has tickets
-// (nothing but a server backup brings one back), and changes nothing here until the server
-// has done it.
+// same: it says what goes and what stays, asks for the name when the project has tickets,
+// archived ones too (nothing but a server backup brings one back), and changes nothing here
+// until the server has done it.
 
 export function ProjectsSection(props: { teamId: string }) {
     const headingId = createUniqueId()
@@ -242,6 +251,46 @@ export function deleteConsequence(tickets: number | 'some'): string {
     return `${first} ${ALSO_DELETED}`
 }
 
+/** The same sentences with the server's counts (GET .../delete-preview): archived tickets
+ *  among them, and only what the project has. One of a kind is "its epic", as in `documentsKept`. */
+export function previewConsequence(preview: DeletePreview): string {
+    const { open, archived } = preview.tickets
+    const parts = [
+        some(preview.epics, 'epic', 'epics'),
+        some(preview.sprints, 'sprint', 'sprints'),
+        some(preview.milestones, 'milestone', 'milestones'),
+    ].filter((part) => part !== undefined)
+    let first: string
+    if (open + archived === 0) {
+        first = 'This project has no tickets.'
+        const total = preview.epics + preview.sprints + preview.milestones
+        if (parts.length > 0) first += ` Its ${listed(parts)} ${verb(parts, total)} deleted too, and can't be brought back.`
+    } else {
+        const tickets = [
+            open > 0 ? `${open} ${open === 1 ? 'ticket' : 'tickets'}` : undefined,
+            archived > 0 ? `${archived} archived ${archived === 1 ? 'ticket' : 'tickets'}` : undefined,
+        ].filter((part) => part !== undefined)
+        first = `${listed(tickets)} ${open + archived === 1 ? 'is' : 'are'} deleted for good, with all comments and files.`
+        if (parts.length > 0) first += ` So are the project's ${listed(parts)}.`
+    }
+    const rest = [
+        some(preview.boards, 'board', 'boards'),
+        some(preview.folders, 'document folder', 'document folders'),
+        some(preview.saved_views, 'saved view', 'saved views'),
+    ].filter((part) => part !== undefined)
+    const others = preview.saved_views > 0 ? ", including other people's," : ''
+    const second =
+        rest.length === 0
+            ? 'Its box comes off every dashboard.'
+            : `Its ${listed(rest)}${others} ${verb(rest, preview.boards + preview.folders + preview.saved_views)} deleted too, and its box comes off every dashboard.`
+    return `${first} ${second}`
+}
+
+const some = (count: number, one: string, many: string) => (count === 0 ? undefined : count === 1 ? one : `${count} ${many}`)
+const listed = (parts: string[]) =>
+    parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`
+const verb = (parts: string[], total: number) => (parts.length === 1 && total === 1 ? 'is' : 'are')
+
 const ALSO_DELETED =
     "Its boards, document folders and saved views, including other people's, are deleted too, and its box comes off every dashboard."
 
@@ -262,10 +311,15 @@ function DeleteProjectDialog(props: { project: Project; onDeleted: () => void; o
     const [typed, setTyped] = createSignal('')
     const [deleting, setDeleting] = createSignal(false)
     const [failure, setFailure] = createSignal<string>()
-    // With no ticket here, the server is asked (this copy holds no archived tickets and can be
-    // behind). Until it says it has none, the name is asked for: while it is asked, when it
-    // has some, and when it cannot say.
-    const [server, setServer] = createSignal<'asking' | 'none' | 'some' | 'unknown'>('asking')
+    // The server is asked what the delete would take (this copy holds no archived tickets and
+    // can be behind). A server without that is asked for one open ticket instead, when there
+    // is none here. Until it says there is none, the name is asked for: while it is asked,
+    // when it has some, and when it cannot say.
+    const [server, setServer] = createSignal<'asking' | 'none' | 'some' | 'unknown' | DeletePreview>('asking')
+    const preview = () => {
+        const answer = server()
+        return typeof answer === 'object' ? answer : undefined
+    }
     const keptId = createUniqueId()
     const unsentId = createUniqueId()
     // Held from the start: the dialog goes as soon as the project leaves the store, which can be
@@ -273,19 +327,35 @@ function DeleteProjectDialog(props: { project: Project; onDeleted: () => void; o
     const { onDeleted } = untrack(() => ({ onDeleted: props.onDeleted }))
 
     const tickets = () => sync.tickets.filter((ticket) => ticket.project_id === props.project.id).length
-    const documents = () => sync.documents.filter((document) => document.project_id === props.project.id).length
+    const documents = () =>
+        preview()?.documents_kept ?? sync.documents.filter((document) => document.project_id === props.project.id).length
     const unsent = () => unsentLost(unsentForProject(props.project.id))
     const team = () => sync.teams.find((candidate) => candidate.id === props.project.team_id)?.name
-    const gated = () => tickets() > 0 || server() !== 'none'
+    const gated = () => {
+        const counted = preview()
+        if (counted) return tickets() > 0 || counted.tickets.open + counted.tickets.archived > 0
+        return tickets() > 0 || server() !== 'none'
+    }
+    const consequence = () => {
+        const counted = preview()
+        if (counted) return previewConsequence(counted)
+        return deleteConsequence(tickets() > 0 ? tickets() : server() === 'none' ? 0 : 'some')
+    }
     const sure = () => !gated() || sameName(typed(), props.project.name)
 
     onSettled(() => {
-        if (untrack(tickets) > 0) return
+        const here = untrack(tickets)
         let live = true
-        projectHasTicketsOnServer(props.project.id).then(
-            (some) => live && setServer(some ? 'some' : 'none'),
-            () => live && setServer('unknown'),
-        )
+        projectDeletePreview(props.project.id)
+            .then(async (counted) => {
+                if (counted) return counted
+                if (here > 0) return 'some' as const
+                return (await projectHasTicketsOnServer(props.project.id)) ? ('some' as const) : ('none' as const)
+            })
+            .then(
+                (answer) => live && setServer(answer),
+                () => live && setServer('unknown'),
+            )
         return () => {
             live = false
         }
@@ -309,7 +379,7 @@ function DeleteProjectDialog(props: { project: Project; onDeleted: () => void; o
     return (
         <Modal
             title={`Delete “${props.project.name}”`}
-            consequence={deleteConsequence(tickets() > 0 ? tickets() : server() === 'none' ? 0 : 'some')}
+            consequence={consequence()}
             describedBy={described()}
             confirm={deleting() ? 'Deleting…' : 'Delete project'}
             destructive
