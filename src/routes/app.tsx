@@ -331,7 +331,7 @@ export function AppLayout(props: RouteSectionProps) {
         navigate('/login', { replace: true })
     }
 
-    // Logging out empties the local database, so anything not yet on the server
+    // Signing out empties the local database, so anything not yet on the server
     // would be lost: ask first, but only when there is something to lose.
     function askToLeave() {
         if (unsyncedCount() > 0) setConfirmingLogout(true)

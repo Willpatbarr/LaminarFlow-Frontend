@@ -8,7 +8,7 @@ test('logging out ends the session, and logging back in returns to the app', asy
     await expect(page).toHaveURL(/\/$/)
     await expect(page.getByRole('complementary').getByText(account.displayName)).toBeVisible()
 
-    await page.getByRole('button', { name: 'Log out' }).click()
+    await page.getByRole('button', { name: 'Sign out' }).click()
     await expect(page).toHaveURL(/\/login$/)
     await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
 

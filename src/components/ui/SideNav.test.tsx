@@ -64,14 +64,14 @@ describe('SideNav', () => {
         expect(screen.getByRole('link', { name: 'Tickets' })).toHaveAttribute('href', '/')
         expect(screen.getByText('Ada Lovelace')).toBeInTheDocument()
 
-        await userEvent.setup().click(screen.getByRole('button', { name: 'Log out' }))
+        await userEvent.setup().click(screen.getByRole('button', { name: 'Sign out' }))
         expect(onLogout).toHaveBeenCalledOnce()
     })
 
     it('has no logout control while there is no user', () => {
         render(() => <SideNav links={[{ label: 'Tickets', href: '/' }]} onLogout={() => {}} />)
 
-        expect(screen.queryByRole('button', { name: 'Log out' })).not.toBeInTheDocument()
+        expect(screen.queryByRole('button', { name: 'Sign out' })).not.toBeInTheDocument()
     })
 
     it('offers a team switcher and the projects, and collapse keeps every label', async () => {
@@ -119,7 +119,7 @@ describe('SideNav', () => {
             // None of the real content, even though it was passed in.
             expect(screen.queryByRole('link')).not.toBeInTheDocument()
             expect(screen.queryByText('Ada Lovelace')).not.toBeInTheDocument()
-            expect(screen.queryByRole('button', { name: 'Log out' })).not.toBeInTheDocument()
+            expect(screen.queryByRole('button', { name: 'Sign out' })).not.toBeInTheDocument()
             expect(screen.queryByText('Tickets')).not.toBeInTheDocument()
         })
 
@@ -286,14 +286,14 @@ describe('SideNav', () => {
             expect(screen.getByLabelText('Team')).toHaveValue('t1')
         })
 
-        it('turns Log out into an icon button that keeps its name and a tooltip', async () => {
+        it('turns Sign out into an icon button that keeps its name and a tooltip', async () => {
             render(rail)
-            const logout = screen.getByRole('button', { name: 'Log out' })
+            const logout = screen.getByRole('button', { name: 'Sign out' })
             expect(logout).not.toHaveAttribute('data-tip')
 
             await userEvent.setup().click(screen.getByRole('button', { name: 'Collapse sidebar' }))
-            expect(logout).toHaveAccessibleName('Log out')
-            expect(logout).toHaveAttribute('data-tip', 'Log out')
+            expect(logout).toHaveAccessibleName('Sign out')
+            expect(logout).toHaveAttribute('data-tip', 'Sign out')
             expect(logout.querySelector('svg')).not.toBeNull()
         })
 
@@ -413,7 +413,7 @@ describe('SideNav accessible names (LAM-218)', () => {
         ['button', 'New team'],
         ['button', 'Search'],
         ['button', 'Keyboard shortcuts'],
-        ['button', 'Log out'],
+        ['button', 'Sign out'],
     ]
 
     it.each(['expanded', 'collapsed'])('every link and button has an explicit name when %s', async (state) => {

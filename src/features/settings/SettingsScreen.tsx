@@ -97,11 +97,11 @@ export function SettingsScreen() {
 
             <section class="settings__section" aria-labelledby="settings-logout">
                 <h2 class="t-section" id="settings-logout">
-                    Log out
+                    Sign out
                 </h2>
                 <div>
                     <Button variant="secondary" onClick={() => leave()}>
-                        Log out
+                        Sign out
                     </Button>
                 </div>
             </section>

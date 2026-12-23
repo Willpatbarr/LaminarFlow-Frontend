@@ -51,7 +51,7 @@ test('a taken email is refused at the email field, with what was typed still the
 
     await signUp()
     await expect(page.getByRole('complementary').getByText('Grace')).toBeVisible()
-    await page.getByRole('button', { name: 'Log out' }).click()
+    await page.getByRole('button', { name: 'Sign out' }).click()
     await expect(page).toHaveURL(/\/login$/)
 
     await signUp()
