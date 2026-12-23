@@ -100,8 +100,11 @@ export function describe(entry: ActivityEntry, names: Names): string {
         : `${who} changed the aspect type to ${lookup(names.aspectType, after, "a type that was removed")}`;
     case "field_changed":
       switch (entry.field) {
-        case "title":
-          return `${who} changed the title to${quoted(after) || " nothing"}`;
+        case "title": {
+          // The old title is what someone needs to put it back (LFW-110).
+          const from = quoted(before);
+          return `${who} changed the title${from && ` from${from}`} to${quoted(after) || " nothing"}`;
+        }
         case "description":
           return `${who} changed the description`;
         case "milestone":
