@@ -28,10 +28,10 @@ import type { Entity } from './entity'
 //  - the change feed announces `saved_view.created / updated / deleted` (LFS-77,
 //    LFW-128): a shared view to its team, a private one to its owner alone.
 //    Making a shared view private is `deleted` to the team and then `updated`
-//    to the owner, so the owner's `updated` brings back the id the `deleted`
-//    buried (`revives`). Older servers send none of these: the views are also
-//    listed with every hydration, and on their own every few seconds
-//    (`refreshSavedViews`, LFW-71).
+//    to the owner, so the owner's `updated` brings back the id that shared
+//    view's `deleted` buried (`revives`); nothing else brings a view back.
+//    Older servers send none of these: the views are also listed with every
+//    hydration, and on their own every few seconds (`refreshSavedViews`, LFW-71).
 //  - the list returns the caller's own private views plus the team's shared
 //    ones, per team; this entity lists every team the account has.
 //  - editing and deleting are owner-only: a 403 `saved_view_not_owner` parks the
@@ -145,9 +145,11 @@ export const savedViewEntity: Entity<'saved_view'> = {
         }),
         conflictIsArchive: () => false,
         conflictIsBy: () => true,
-        // A private view's frame reaches its owner alone, so one for this account's own
-        // private view means it is there now: the end of shared made private (see the header).
-        revives: (view, accountId) => !view.is_shared && view.owner_account_id === accountId,
+        // Shared made private (see the header): the deleted frame was of the view still shared,
+        // and this one is of the owner's own view, now private, which reaches the owner alone. A
+        // private view deleted (here or by a frame) stays deleted, whatever arrives late.
+        revives: (view, buried, accountId) =>
+            buried.is_shared && !view.is_shared && view.owner_account_id === accountId,
     },
 
     remote: {
