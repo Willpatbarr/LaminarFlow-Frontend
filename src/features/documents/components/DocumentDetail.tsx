@@ -42,6 +42,7 @@ import { offerTicketLink } from '@/features/links/mentionOffer'
 import { notifyMadeAspect, registerFieldSave } from './MadeAspectToast'
 import { notifyReviewRequested } from '@/features/review/ReviewRequestedToast'
 import { ReviewableField, type ReviewContext } from '@/features/review/ReviewableField'
+import { oneLine } from '@/features/tickets/limits'
 
 import { createAutosave } from '../autosave'
 import { CONTENT_KEY, TITLE_MAX } from '../content'
@@ -369,7 +370,12 @@ function DocumentEditor(props: DocumentEditorProps) {
                     aria-invalid={titleError() ? 'true' : undefined}
                     aria-describedby={titleError() ? titleErrorId : undefined}
                     onInput={(event) => {
-                        if (!locked()) title.input(event.currentTarget.value)
+                        if (locked()) return
+                        // A pasted tab or other control character becomes a space (LFW-121).
+                        const text = event.currentTarget.value
+                        const one = oneLine(text)
+                        if (one !== text) event.currentTarget.value = one
+                        title.input(one)
                     }}
                     onBlur={() => {
                         if (!titleError()) void title.flush()

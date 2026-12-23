@@ -5,6 +5,7 @@ import { Icon } from '@/components/ui/icons/Icon'
 import { Input } from '@/components/ui/Input'
 import { Modal } from '@/components/ui/Modal'
 import { CONTENT_KEY, TITLE_MAX } from '@/features/documents/content'
+import { oneLine } from '@/features/tickets/limits'
 import { createDocument, documentById, onDocumentArchive, resolveId, sync } from '@/sync'
 
 import { getTicketDocuments, linkDocument, unlinkDocument, type LinkedDocument } from './api'
@@ -235,7 +236,7 @@ function NewLinkedDocument(props: NewLinkedDocumentProps) {
             discard={title().trim() !== '' ? 'Discard this document?' : undefined}
             onCancel={props.onClose}
         >
-            <Input label="Title" value={title()} onInput={setTitle} required error={over()} />
+            <Input label="Title" value={title()} onInput={(value) => setTitle(oneLine(value))} required error={over()} />
         </Modal>
     )
 }

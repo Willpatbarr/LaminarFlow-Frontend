@@ -47,7 +47,7 @@ import { createAutosave } from '@/features/documents/autosave'
 import { CommentThread } from '@/features/comments/CommentThread'
 import { LinkedDocuments } from '@/features/links/LinkedDocuments'
 import { describeFailure } from '../entryFailure'
-import { BLANK_TITLE, descriptionCount, overMessage, titleCount } from '../limits'
+import { BLANK_TITLE, descriptionCount, oneLine, overMessage, titleCount } from '../limits'
 import type { Viewer } from '../viewer'
 import { archiveWithUndo } from './ArchiveUndoToast'
 import { ConflictPanel } from './ConflictPanel'
@@ -654,9 +654,9 @@ function TicketEditor(props: TicketEditorProps) {
                         aria-describedby={describedBy({ error: titleError(), count: titleCount(title.value()) }, `${titleId}-error`, `${titleId}-count`)}
                         onInput={(event) => {
                             setBlankTried(false)
-                            // A pasted line break becomes a space.
+                            // A pasted line break, tab or other control character becomes a space (LFW-121).
                             const text = event.currentTarget.value
-                            const one = text.replace(/\s*\n+\s*/g, ' ')
+                            const one = oneLine(text)
                             if (one !== text) event.currentTarget.value = one
                             title.input(one)
                             growTitle()

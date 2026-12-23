@@ -43,6 +43,16 @@ async function openDialog(gate?: Promise<unknown>) {
 }
 
 describe('keys in the New ticket dialog', () => {
+    it('sends a pasted tab in the title as a space, which the server accepts (LFW-121)', async () => {
+        const { user, title, created } = await openDialog()
+        await user.click(title)
+        await user.paste('Tab\there')
+        expect(title).toHaveValue('Tab here')
+        await user.keyboard('{Enter}')
+        await waitFor(() => expect(created).toHaveLength(1))
+        expect(created[0].title).toBe('Tab here')
+    })
+
     it('creates from Enter in the title and opens the ticket', async () => {
         const { user, created, history } = await openDialog()
         await user.type(screen.getByLabelText('Title'), 'From the keyboard{Enter}')
