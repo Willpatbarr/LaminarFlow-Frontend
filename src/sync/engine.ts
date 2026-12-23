@@ -1,7 +1,7 @@
 import { classify } from '@/api/errors'
 
 import type { EntityTables, SyncDb, SyncTx } from './db'
-import { rulesFor } from './entities'
+import { ENTITIES, rulesFor } from './entities'
 import { savedViewEntity } from './entities/savedView'
 import {
     createRemote,
@@ -1050,7 +1050,7 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
 
     // ── hydration ───────────────────────────────────────────────────────────
 
-    async function applyServerState(tx: SyncTx, server: ServerState) {
+    async function applyServerState(tx: SyncTx, server: ServerState, heldBefore: Set<string>) {
         await tx.teams.clear()
         await tx.projects.clear()
         for (const team of server.teams) await tx.teams.put(team)
@@ -1060,12 +1060,33 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
         // resolved: its row on screen is left exactly as it is.
         const dirty = new Set((await tx.outbox.all()).map((entry) => entry.entity_id))
         for (const entity of Object.keys(server.rows) as EntityName[]) {
-            await applyList(tx, entity, server.rows[entity], dirty)
+            await applyList(tx, entity, server.rows[entity], dirty, heldBefore)
         }
     }
 
-    // The server's complete list of one entity.
-    async function applyList(tx: SyncTx, entity: EntityName, list: { id: string; version: number }[], dirty: Set<string>) {
+    // Every id this database held (either copy) when a list was asked for. Another tab
+    // of the same database can store a row the server made after the list was read
+    // (LFW-122): missing from the list, that row is new, not deleted.
+    function heldIds(entities: readonly EntityName[]): Promise<Set<string>> {
+        return db.write(async (tx) => {
+            const ids = new Set<string>()
+            for (const entity of entities) {
+                const { rows, server } = tables(tx, entity)
+                for (const row of [...(await server.all()), ...(await rows.all())]) ids.add(row.id)
+            }
+            return ids
+        })
+    }
+
+    // The server's complete list of one entity. `heldBefore`: what the database held
+    // when the list was asked for (heldIds).
+    async function applyList(
+        tx: SyncTx,
+        entity: EntityName,
+        list: { id: string; version: number }[],
+        dirty: Set<string>,
+        heldBefore: Set<string>,
+    ) {
         const { rows, server: copies } = tables(tx, entity)
         const listed = new Set<string>()
         const { owned, unversioned, relist } = rulesFor(entity)
@@ -1091,10 +1112,11 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
 
         // Gone from a complete list means archived somewhere else. With
         // unsent changes it stays, and sending them is what reports the
-        // archive (409).
+        // archive (409). A row stored after the list was asked for (by another
+        // tab) is newer than the list, not gone from it (LFW-122).
         const known = [...(await copies.all()), ...(await rows.all())]
         for (const row of known) {
-            if (listed.has(row.id) || dirty.has(row.id) || landed.has(row.id)) continue
+            if (listed.has(row.id) || dirty.has(row.id) || landed.has(row.id) || !heldBefore.has(row.id)) continue
             await copies.delete(row.id)
             await rows.delete(row.id)
             // Its `<name>.deleted` was missed (this device was offline): the tickets,
@@ -1134,6 +1156,7 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
         let applied = false
         try {
             const renamesBefore = renameCount
+            const heldBefore = await heldIds(ENTITIES.map((entity) => entity.name))
             const listing = Promise.race([remote.listEverything(), halted])
             await sendUntil(listing)
             const server = await listing
@@ -1154,7 +1177,7 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
                     if (key !== undefined) row.key = key
                 }
             }
-            await db.write((tx) => applyServerState(tx, server))
+            await db.write((tx) => applyServerState(tx, server, heldBefore))
             applied = true
         } catch (error) {
             if (!(error instanceof ListFailure)) throw error
@@ -1185,6 +1208,7 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
         savedViewsWanted = false
         if (paused || !connectivity.isOnline()) return
         try {
+            const heldBefore = await heldIds(['saved_view'])
             const list = await Promise.race([savedViewEntity.remote.list(deps.api), halted])
             if (!list || !isRunning()) return
             const changed = await db.write(async (tx) => {
@@ -1195,7 +1219,7 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
                 }
                 if (held.size === list.length && list.every(same)) return false
                 const dirty = new Set((await tx.outbox.all()).map((entry) => entry.entity_id))
-                await applyList(tx, 'saved_view', list, dirty)
+                await applyList(tx, 'saved_view', list, dirty, heldBefore)
                 return true
             })
             if (changed && isRunning()) notify()

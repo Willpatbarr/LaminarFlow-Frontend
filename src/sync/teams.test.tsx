@@ -64,6 +64,9 @@ describe('team membership', () => {
         })
         await settled(() => expect(sync.teams).toHaveLength(1))
         FakeWebSocket.last.hello()
+        // The hello lists again too (the first list was done before the feed was live).
+        await settled(() => expect(lists()).toBe(2))
+        await settled(() => expect(sync.hydration).toBe('done'))
         const before = lists()
 
         joined = true
