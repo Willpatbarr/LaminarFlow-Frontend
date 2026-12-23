@@ -103,6 +103,8 @@ export function AppLayout(props: RouteSectionProps) {
     // Below 768px the nav is a drawer and the sync status lives in the top bar.
     const narrow = useNarrowScreen()
     const [confirmingLogout, setConfirmingLogout] = createSignal(false)
+    // Said when the sign-out warning closes by itself because everything synced (LKIT-41).
+    const [logoutNote, setLogoutNote] = createSignal('')
     // The epic, sprint or milestone being made from the sidebar (LAM-105).
     const [making, setMaking] = createSignal<Kind | null>(null)
     // A team, or a project in the team in view, being made from the sidebar (LAM-199).
@@ -336,6 +338,7 @@ export function AppLayout(props: RouteSectionProps) {
     // Signing out empties the local database, so anything not yet on the server
     // would be lost: ask first, but only when there is something to lose.
     function askToLeave() {
+        setLogoutNote('')
         if (unsyncedCount() > 0) setConfirmingLogout(true)
         else void leave()
     }
@@ -468,8 +471,15 @@ export function AppLayout(props: RouteSectionProps) {
                     unsynced={unsyncedCount()}
                     onConfirm={() => void leave()}
                     onCancel={() => setConfirmingLogout(false)}
+                    onSynced={() => {
+                        setConfirmingLogout(false)
+                        setLogoutNote("Everything is synced. You're still signed in.")
+                    }}
                 />
             </Show>
+            <div class="visually-hidden" aria-live="polite">
+                {logoutNote()}
+            </div>
         </RequireAuth>
     )
 }
