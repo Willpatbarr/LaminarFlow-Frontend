@@ -18,7 +18,8 @@ import { sync } from './store'
 // on its way (LFW-126).
 export function onBackLive(fn: () => void, loading?: () => boolean): void {
     let wasLive = untrack(() => sync.connection === 'live')
-    let first = true
+    // Made while the feed is live: no page-load race to skip.
+    let first = !wasLive
     createEffect(
         () => sync.connection === 'live',
         (live) => {
