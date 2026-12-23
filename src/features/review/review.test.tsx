@@ -97,6 +97,14 @@ describe('open requests on a document', () => {
         expect(screen.queryByRole('button', { name: 'Reopen' })).toBeNull()
     })
 
+    it('does not say the text changed when the quoted words only moved (LFW-100)', async () => {
+        // An older server leaves the range where it was when text is typed above it.
+        await openApp('/documents/d-1', withRequest(request({ region_start: 6, region_end: 11, anchor_text: 'Hello' })))
+        expect(await screen.findByText('Hello', { selector: 'blockquote' })).toBeInTheDocument()
+        await new Promise((resolve) => setTimeout(resolve, 50))
+        expect(screen.queryByText('The text has changed since this was requested.')).toBeNull()
+    })
+
     it('says so, neutrally, when the quoted words are no longer at the range', async () => {
         await openApp('/documents/d-1', withRequest(request({ anchor_text: 'Howdy' })))
         expect(await screen.findByText('The text has changed since this was requested.')).toBeInTheDocument()
