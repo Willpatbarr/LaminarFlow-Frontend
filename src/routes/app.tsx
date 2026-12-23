@@ -28,6 +28,7 @@ import { JoinedTeamToast } from '@/features/teams/JoinedTeamToast'
 import { NoTeamScreen } from '@/features/teams/NoTeamScreen'
 import { ToastOverflow } from '@/components/ui/ToastOverflow'
 import { MentionLinkToast } from '@/features/links/mentionOffer'
+import { UnlinkedToast } from '@/features/links/unlinkUndo'
 import { ArchivedDocumentToast } from '@/features/documents/components/ArchivedDocumentToast'
 import { MadeAspectToast } from '@/features/documents/components/MadeAspectToast'
 import { ReviewRequestedToast } from '@/features/review/ReviewRequestedToast'
@@ -408,6 +409,7 @@ export function AppLayout(props: RouteSectionProps) {
                         <ReviewRequestedToast />
                         <MadeAspectToast />
                         <MentionLinkToast />
+                        <UnlinkedToast />
                         <JoinedTeamToast />
                         <DashboardRemovedToast />
                         <ToastOverflow />
