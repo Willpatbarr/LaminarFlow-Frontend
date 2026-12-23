@@ -8,7 +8,7 @@ import { makeDocument } from '../newDocument'
 
 // "New document" with All teams picked (LFW-3): nothing says where it goes, so this asks,
 // with the same team-then-project list as everywhere else. Team-wide is a choice too.
-export function NewDocumentDialog(props: { aspectTypeId: string | null; onClose: () => void }) {
+export function NewDocumentDialog(props: { aspectTypeId: string | null; focus?: 'title' | null; onClose: () => void }) {
     const navigate = useNavigate()
     const [choice, setChoice] = createSignal<ProjectChoice>({ team: null, project: null })
     const [saving, setSaving] = createSignal(false)
@@ -19,7 +19,12 @@ export function NewDocumentDialog(props: { aspectTypeId: string | null; onClose:
         setSaving(true)
         const { team, project } = choice()
         try {
-            await makeDocument(navigate, { aspectTypeId: props.aspectTypeId, projectId: project, teamId: project ? null : team })
+            await makeDocument(navigate, {
+                aspectTypeId: props.aspectTypeId,
+                projectId: project,
+                teamId: project ? null : team,
+                focus: props.focus,
+            })
         } finally {
             props.onClose()
         }

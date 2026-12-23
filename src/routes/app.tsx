@@ -427,13 +427,15 @@ export function AppLayout(props: RouteSectionProps) {
             </AppShell>
             <CommandPalette
                 documentTarget={() => ({ projectId: projectInView(), teamId: activeTeamId() ?? null })}
+                // New note (LFW-2) starts where a new ticket would, else team-wide in the team in view.
+                noteTarget={() => ({ projectId: start().project ?? null, teamId: activeTeamId() ?? null })}
                 onNewTicket={canMake() && can('ticket:write') ? () => setCreatingTicket(true) : undefined}
             />
             <Show when={creatingTicket() && canMake()}>
                 <NewTicketDialog projectId={start().project} teamId={start().team} onClose={() => setCreatingTicket(false)} />
             </Show>
             <Show when={documentAsk()}>
-                {(ask) => <NewDocumentDialog aspectTypeId={ask().aspectTypeId} onClose={closeDocumentAsk} />}
+                {(ask) => <NewDocumentDialog aspectTypeId={ask().aspectTypeId} focus={ask().focus} onClose={closeDocumentAsk} />}
             </Show>
             <Show when={helping()}>
                 <ShortcutHelp onClose={() => setHelping(false)} />

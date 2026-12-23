@@ -1,4 +1,4 @@
-import { useNavigate } from '@solidjs/router'
+import { useLocation, useNavigate } from '@solidjs/router'
 import type { JSX } from '@solidjs/web'
 import { createEffect, createMemo, createSignal, createUniqueId, For, Match, onCleanup, Show, Switch, untrack } from 'solid-js'
 
@@ -149,6 +149,9 @@ function refusal(error: EntryError): string {
 function DocumentEditor(props: DocumentEditorProps) {
     const navigate = useNavigate()
     const id = () => props.doc.id
+    // A note just made (New note, LFW-2) opens with its title ready to type.
+    const location = useLocation<{ focusTitle?: boolean } | undefined>()
+    const focusTitle = untrack(() => location.state?.focusTitle === true)
 
     const title = createAutosave(
         () => props.doc.title,
@@ -362,6 +365,9 @@ function DocumentEditor(props: DocumentEditorProps) {
                 {/* The page's heading, for screen readers: on screen the title is the box below (LFW-119). */}
                 <h1 class="visually-hidden">{props.doc.title.trim() || 'Untitled'}</h1>
                 <input
+                    ref={(el) => {
+                        if (focusTitle) queueMicrotask(() => el.focus())
+                    }}
                     class="document__title"
                     aria-label="Document title"
                     readonly={locked()}
