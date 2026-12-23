@@ -562,6 +562,44 @@ describe('two tabs on one queue, with an agent changing other fields (LFW-120)',
         expect(server.now()).toMatchObject({ title: 'T1' })
     })
 
+    // LFW-123. Tab B cannot see in memory that tab A has the entry on the wire.
+    it('an edit in one tab is not folded into the entry another tab is sending (LFW-123)', async () => {
+        const server = ticketServer(ticket({ version: 3, title: 'T', description: '' }))
+        const locks = fakeLocks()
+        const one = await startEngine({ sendLock: webSendLock(locks, 'outbox') })
+        const two = await startEngine({ db: one.db, sendLock: webSendLock(locks, 'outbox') })
+
+        const release = server.hold()
+        await one.engine.updateTicket('t-1', { title: 'T1' })
+        await vi.waitFor(() => expect(server.puts).toHaveLength(1))
+        // While the title is on the wire from the first tab, the second edits the description.
+        await two.engine.updateTicket('t-1', { description: 'From tab two' })
+        release()
+        await vi.waitFor(async () => expect((await local(one.db)).outbox).toEqual([]))
+        await one.engine.idle()
+        await two.engine.idle()
+
+        expect(server.now()).toMatchObject({ title: 'T1', description: 'From tab two' })
+        expect(await local(one.db)).toMatchObject({ tickets: [{ title: 'T1', description: 'From tab two' }], outbox: [] })
+    })
+
+    it('an entry a closed tab left on the wire is not folded into: it may have been applied (LFW-123)', async () => {
+        const server = ticketServer(ticket({ version: 3, title: 'T', description: '' }))
+        const one = await startEngine()
+        const release = server.hold()
+        await one.engine.updateTicket('t-1', { title: 'T1' })
+        await vi.waitFor(() => expect(server.puts).toHaveLength(1))
+        // The tab closes with its request unanswered; the server applies it anyway.
+        await one.engine.stop()
+        release()
+        await vi.waitFor(() => expect(server.now()).toMatchObject({ title: 'T1', version: 4 }))
+
+        // The next tab opens offline, so nothing is sent again yet.
+        const two = await startEngine({ db: one.db, connectivity: manualConnectivity(false).connectivity })
+        await two.engine.updateTicket('t-1', { description: 'Later' })
+        expect((await local(one.db)).outbox).toHaveLength(2)
+    })
+
     it('an edit merged after one refusal is merged again after a second', async () => {
         const server = ticketServer(ticket({ version: 3, title: 'T', description: '' }))
         const { engine, db, net } = await startEngine()

@@ -551,14 +551,21 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
         return Object.fromEntries(Object.keys(entry.was).map((key) => [key, payload[key]]))
     }
 
+    // Whether an entry is, or may be, on the wire: this tab's in-memory mark, or
+    // the one kept in the entry for every tab sharing the database (LFW-123). One
+    // left by a tab that closed before its answer came still counts: that request
+    // may have been applied.
+    const onTheWire = (entry: OutboxEntry) => entry.id === inFlight || entry.sending_at !== undefined
+
     // Whether a new edit may be folded into `entry` instead of queued behind
     // it. Only when the server certainly has not applied that entry: it was
     // never sent, or the server refused it. An entry that was sent and got no
     // answer may have been applied - if its payload were replaced now, the
     // retry would be refused as a conflict with our own lost write and there
-    // would be no telling the two apart.
+    // would be no telling the two apart. One another tab is sending would be
+    // deleted with this edit in it when that tab's answer is stored.
     function canFold(entry: OutboxEntry): boolean {
-        if (entry.id === inFlight) return false
+        if (onTheWire(entry)) return false
         if (entry.kind === 'archive' || entry.kind === 'unarchive') return false
         return entry.attempts === 0 || entry.state !== 'pending'
     }
@@ -694,7 +701,7 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
             // make it: the tree on screen is right before the delete is even sent.
             if (entity === 'document_folder') await refileFolder(tx, id, (held as InFolder).parent_id ?? null)
             const only = entries.length === 1 ? entries[0] : undefined
-            if (only && only.kind === 'create' && only.attempts === 0 && only.id !== inFlight) {
+            if (only && only.kind === 'create' && only.attempts === 0 && !onTheWire(only)) {
                 // The server has never heard of this one, so there is
                 // nothing to archive there: the create is simply withdrawn.
                 await tx.outbox.delete(only.id)
@@ -728,7 +735,7 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
             const { rows, server: copies } = tables(tx, entity)
             const entries = await tx.outbox.forEntity(id)
             const last = entries.at(-1)
-            if (last?.kind === 'archive' && last.id !== inFlight && (last.attempts === 0 || last.state !== 'pending')) {
+            if (last?.kind === 'archive' && !onTheWire(last) && (last.attempts === 0 || last.state !== 'pending')) {
                 // The server has not applied it (never sent, or refused):
                 // withdrawing it is the whole undo.
                 waits.delete(last.id)
@@ -928,9 +935,13 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
         return db.write(async (tx) => {
             // The entry cannot have changed while it was on the wire (nothing
             // folds into, retries or discards the in-flight entry), but it is
-            // read again so that what is written back is what is stored.
-            const entry = await tx.outbox.get(sent.id)
-            if (!entry) return {}
+            // read again so that what is written back is what is stored. Its
+            // answer is here: it is no longer on the wire (LFW-123).
+            const stored = await tx.outbox.get(sent.id)
+            if (!stored) return {}
+            const { sending_at: sendingAt, ...rest } = stored
+            const entry = rest as OutboxEntry
+            if (sendingAt !== undefined) await tx.outbox.put(entry)
             const rules = rulesFor(entry.entity)
 
             const park = async (change: Partial<OutboxEntry>) => {
@@ -1706,11 +1717,11 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
                     // Only possible if the entry it was queued behind vanished
                     // without answering. The server's copy is the best base.
                     const server = await tables(tx, entry.entity).server.get(entry.entity_id)
-                    if (server) {
-                        entry = { ...entry, base_version: server.version }
-                        await tx.outbox.put(entry)
-                    }
+                    if (server) entry = { ...entry, base_version: server.version }
                 }
+                // Kept in the entry, so the other tabs see it is on the wire (LFW-123).
+                entry = { ...entry, sending_at: stamp() }
+                await tx.outbox.put(entry)
                 inFlight = entry.id
                 return entry
             }

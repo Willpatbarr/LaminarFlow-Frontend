@@ -446,6 +446,10 @@ type EntryBase<N extends EntityName> = {
     began?: number
     /** With a conflict: the fields of `was` the other writer also changed. */
     clashing?: string[]
+    /** Set when a tab (this one or another sharing the database) puts the entry on
+     *  the wire, cleared when its answer is stored (LFW-123). Left set by a tab that
+     *  closed before the answer: the server may have applied it all the same. */
+    sending_at?: string
     /** When the user did it. Becomes the local row's `updated_at`. */
     created_at: string
 }
