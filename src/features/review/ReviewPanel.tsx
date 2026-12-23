@@ -130,13 +130,18 @@ function RequestCard(props: PanelProps & { request: Comment }) {
     const asked = () => detail()?.reviewers?.map((r) => r.account_id) ?? []
     const isReviewer = () => asked().includes(props.accountId)
     const quote = () => detail()?.anchor_text ?? null
-    // The words at the range now, against the words quoted when it was made.
+    // The words at the range now, against the words quoted when it was made. Words
+    // that are still in the field, unchanged, only moved (LFW-100): a server before
+    // LFW-100 left the range behind when text was typed above it, and between a
+    // keystroke and the save the range is the server's, not this text's.
     const moved = () => {
         const q = quote()
         const start = props.request.region_start
         const end = props.request.region_end
         if (q === null || start === null || end === null) return false
-        return textAt(props.fieldText(props.request.field_id), start, end) !== q
+        const text = props.fieldText(props.request.field_id)
+        if (textAt(text, start, end) === q) return false
+        return !text.includes(q)
     }
 
     const staleNote = () => {
