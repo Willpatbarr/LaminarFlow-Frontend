@@ -497,8 +497,9 @@ describe('archiving from the list, with undo', () => {
         })
         const user = userEvent.setup()
         await user.click(await screen.findByRole('button', { name: 'Archive ticket' }))
-        await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Archive' }))
 
+        // At once, as from a list row: no question first, Undo after (LKIT-33).
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
         expect(await screen.findByText('Archived “From the page”')).toBeInTheDocument()
         expect(screen.getByRole('button', { name: 'Undo' })).toBeInTheDocument()
     })
@@ -745,7 +746,7 @@ describe('the ticket page', () => {
         expect(within(list).getByRole('option', { name: 'Someone else' })).toHaveAttribute('aria-selected', 'true')
     })
 
-    it('archives after confirming, and goes back to the list', async () => {
+    it('archives at once, and goes back to the list', async () => {
         const deletes: (string | null)[] = []
         const history = await open('/tickets/t-1', {
             ...listRoutes([ticket({ version: 3 })]),
@@ -755,19 +756,8 @@ describe('the ticket page', () => {
             },
         })
         const user = userEvent.setup()
-        const archive = await screen.findByRole('button', { name: 'Archive ticket' })
-
-        // Cancel first: nothing happens, and focus goes back where it was.
-        await user.click(archive)
-        const dialog = screen.getByRole('dialog', { name: /Archive .Write the outbox.\?/ })
-        expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus()
-        await user.keyboard('{Escape}')
+        await user.click(await screen.findByRole('button', { name: 'Archive ticket' }))
         expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-        expect(archive).toHaveFocus()
-        expect(deletes).toEqual([])
-
-        await user.click(archive)
-        await user.click(screen.getByRole('button', { name: 'Archive' }))
 
         expect(await screen.findByText('No tickets in Launch yet')).toBeInTheDocument()
         await vi.waitFor(() => expect(history.get()).toBe('/tickets?team=team-1'))

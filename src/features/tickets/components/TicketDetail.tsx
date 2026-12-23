@@ -16,7 +16,6 @@ import { MarkdownEditor } from '@/components/editor/MarkdownEditor'
 import { can, denial } from '@/features/auth'
 import { Button } from '@/components/ui/Button'
 import { ensureMembers, ensureTeamMembers, memberName, teamMembers } from '@/features/members/members'
-import { Modal } from '@/components/ui/Modal'
 import { SkeletonBox, SkeletonLine } from '@/components/ui/Skeleton'
 import {
     archiveOnHold,
@@ -274,7 +273,6 @@ type TicketEditorProps = {
 // for the same reason.
 function TicketEditor(props: TicketEditorProps) {
     const navigate = useNavigate()
-    const [confirmingArchive, setConfirmingArchive] = createSignal(false)
     // The epic, sprint or milestone being made from this page (LAM-105): made
     // here, it is given to this ticket in the same step.
     const [makingParent, setMakingParent] = createSignal<Kind | null>(null)
@@ -554,11 +552,11 @@ function TicketEditor(props: TicketEditorProps) {
         return [...people].map(([value, label]) => ({ value, label }))
     })
 
+    // At once, with the same Undo toast a list row gives (LKIT-33): no question first.
     function archive() {
         // Leave first: the row disappears the moment it is archived, and this
         // page would show "not found" for a frame on the way out.
         const archiving = { ...props.ticket }
-        setConfirmingArchive(false)
         navigate('/tickets')
         void archiveWithUndo(archiving)
     }
@@ -798,22 +796,11 @@ function TicketEditor(props: TicketEditorProps) {
                     variant="danger"
                     disabled={locked()}
                     disabledReason={denial('ticket:write', 'archive tickets')}
-                    onClick={() => setConfirmingArchive(true)}
+                    onClick={archive}
                 >
                     Archive ticket
                 </Button>
             </div>
-
-            <Show when={confirmingArchive()}>
-                <Modal
-                    title={`Archive “${props.ticket.title || 'Untitled'}”?`}
-                    consequence="It leaves the list for everyone. Its comments are kept."
-                    confirm="Archive"
-                    destructive
-                    onConfirm={archive}
-                    onCancel={() => setConfirmingArchive(false)}
-                />
-            </Show>
         </form>
     )
 }
