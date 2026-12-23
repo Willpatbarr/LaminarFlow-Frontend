@@ -265,9 +265,11 @@ export interface paths {
          *
          *     The type is decided from the file's first bytes, not from the `Content-Type` the client put on the part, which only breaks ties between kinds of text and Office files. Stored types: png, jpeg, gif and webp images; pdf; plain text, csv, markdown and json; zip and gzip; Word, Excel and PowerPoint (.docx, .xlsx, .pptx); and application/octet-stream for other binary data. Anything else - HTML, SVG, XML, script, audio, video - is `415 attachment_type_not_allowed`. An empty file is a 422 at `body.file`.
          *
-         *     `filename` is sanitised (directory part and control characters removed, 255 bytes at most) and used only to name the download. It is never part of a path on disk.
+         *     `filename` is sanitised (directory part and control characters removed, 255 bytes at most) and used only to name the download. `%22`, `%0A` and `%0D` in it are read as the double quote, line feed and carriage return that browsers send that way; no other `%` sequence is decoded. It is never part of a path on disk.
          *
          *     Send `Idempotency-Key` to make the upload safe to retry after a lost response: the first request with a key stores the file and answers `Idempotent-Replayed: false`; any later request with the same key from the same account stores nothing, does not read its body and answers `Idempotent-Replayed: true` with the original attachment, same status 200.
+         *
+         *     Announced as `attachment.created` on the live feed (docs/realtime.md); a replay is not announced again.
          *
          *     Needs a session or a token with the `ticket:write` scope.
          */
@@ -330,7 +332,7 @@ export interface paths {
         post?: never;
         /**
          * Delete an attachment
-         * @description Removes the record, then the file. A file already missing from storage does not stop the record going. Any member who can see the ticket or document may delete its attachments. Needs a session or a token with the `ticket:write` scope.
+         * @description Removes the record, then the file. A file already missing from storage does not stop the record going. Any member who can see the ticket or document may delete its attachments. Announced as `attachment.deleted` on the live feed. Needs a session or a token with the `ticket:write` scope.
          */
         delete: operations["delete-attachment"];
         options?: never;
@@ -711,7 +713,7 @@ export interface paths {
         put?: never;
         /**
          * Change your dashboard
-         * @description A list of small changes rather than a whole layout, so two devices (or a person and an agent) changing it at once keep both changes. A change that no longer applies is skipped and listed in `skipped`, which makes sending the same changes again safe. Announced as `dashboard.updated`, to this account's connections only.
+         * @description A list of small changes rather than a whole layout, so two devices (or a person and an agent) changing it at once keep both changes. A change that no longer applies is skipped and listed in `skipped`, which makes sending the same changes again safe. So is one naming a project, status, milestone or pinned thing you cannot read, or a status or milestone that is not the project's; an add_project with such a piece is skipped whole. Announced as `dashboard.updated`, to this account's connections only.
          */
         post: operations["change-dashboard"];
         delete?: never;
@@ -1205,7 +1207,7 @@ export interface paths {
         post?: never;
         /**
          * Delete a project and its tickets, for good
-         * @description Its tickets (archived ones too, with their comments, files and history), epics, sprints, milestones, boards, document folders and saved views (everyone's, shared or private; team-wide views stay) go with it, and nothing but a backup brings them back. Its documents are kept: they move to the project's team. Each document moved is announced as `document.updated`, then the project as `project.deleted`.
+         * @description Its tickets (archived ones too, with their comments, files and history), epics, sprints, milestones, boards, document folders and saved views (everyone's, shared or private; team-wide views stay) go with it, and nothing but a backup brings them back. Its documents are kept: they move to the project's team. Its box, with its pieces, is taken off every dashboard that has one. Each document moved is announced as `document.updated`, then the project as `project.deleted`, then each changed dashboard to its owner as `dashboard.updated`.
          */
         delete: operations["delete-project"];
         options?: never;
@@ -1360,13 +1362,13 @@ export interface paths {
         get: operations["get-saved-view"];
         /**
          * Rename a view, change its config, or share or unshare it
-         * @description Owner only: a shared view the caller does not own is 403 `saved_view_not_owner`. A view with no owner (`owner_account_id` null) is the team's own, and any member may edit it, but it cannot be made private. Each member is optional; an omitted one is left alone, and a `config` replaces the old one whole. `layout: list` on a board view clears its `board_id`; `layout: board` on a list view is refused, since this body cannot name a board. A config that does not compile is 422 `filter_invalid` located at `body.config...`.
+         * @description Owner only: a shared view the caller does not own is 403 `saved_view_not_owner`. A view with no owner (`owner_account_id` null) is the team's own, and any member may edit it, but it cannot be made private. Each member is optional; an omitted one is left alone, and a `config` replaces the old one whole. `layout: list` on a board view clears its `board_id`; `layout: board` on a list view is refused, since this body cannot name a board. A config that does not compile is 422 `filter_invalid` located at `body.config...`. Announced as `saved_view.updated` on the live feed, to the team for a shared view and to the owner for a private one (docs/realtime.md).
          */
         put: operations["update-saved-view"];
         post?: never;
         /**
          * Delete a saved view
-         * @description Owner only, with the same exception for a team's own view as update-saved-view. Nothing else is touched: a view holds no tickets.
+         * @description Owner only, with the same exception for a team's own view as update-saved-view. Nothing else is touched: a view holds no tickets. Announced as `saved_view.deleted` on the live feed.
          */
         delete: operations["delete-saved-view"];
         options?: never;
@@ -1385,7 +1387,7 @@ export interface paths {
         put?: never;
         /**
          * Search tickets, projects, documents and comments (a read - POST for the body)
-         * @description The best matches for `q` across every workspace you belong to, best first. A title match ranks above a match in the text. A document is searched by title and by each aspect field's value, and a result names the field that matched in `field_label`. Archived tickets and documents are not searched. Returns the top `limit` results: there is no cursor. A `q` that is empty or only whitespace is a 422 at `body.q`.
+         * @description The best matches for `q` across every workspace you belong to, best first. A title match ranks above a match in the text. A document is searched by title and by each aspect field's value, and a result names the field that matched in `field_label`. Archived tickets and documents are not searched, and neither are the comments on them. Returns the top `limit` results: there is no cursor. A `q` that is empty or only whitespace is a 422 at `body.q`.
          */
         post: operations["search"];
         delete?: never;
@@ -2236,7 +2238,7 @@ export interface components {
              */
             readonly $schema?: string;
             dashboard: components["schemas"]["DashboardBody"];
-            /** @description The index in changes of each one that was not made, because what it names is gone or already there, it does not fit, or it is not valid. */
+            /** @description The index in changes of each one that was not made, because what it names is gone, out of your reach or already there, it does not fit, or it is not valid. */
             skipped: number[];
         };
         ColumnBody: {
@@ -2423,7 +2425,7 @@ export interface components {
              * @description File the document under a team. At most one of team_id and project_id; neither is a workspace-level document. Fixed at creation. Not the caller's: 422 team_not_found at body.team_id.
              */
             team_id?: string | null;
-            /** @description Up to 200 characters (not bytes). Omit for an untitled document. */
+            /** @description Up to 200 characters (not bytes), on one line: no line breaks or control characters, and not only whitespace or invisible characters. Omit for an untitled document. */
             title?: string;
             /**
              * @default normal
@@ -2452,7 +2454,7 @@ export interface components {
              * @example https://example.com/api/v1/schemas/CreateFolderInputBody.json
              */
             readonly $schema?: string;
-            /** @description 1 to 100 characters (not bytes), and not only whitespace. Need not be unique. */
+            /** @description 1 to 100 characters (not bytes), on one line: no line breaks or control characters, and not only whitespace or invisible characters. Need not be unique. */
             name: string;
             /**
              * Format: uuid
@@ -2474,7 +2476,7 @@ export interface components {
             readonly $schema?: string;
             /** @description A hue name: slate, blue, teal, green, amber, clay, rust or violet. A #rrggbb hex is accepted and stored as the nearest hue name; anything else is a 422 at body.color. */
             color: string;
-            /** @description 1 to 100 characters (not bytes), and not only whitespace. Unique within the team, or 409 label_name_taken. */
+            /** @description 1 to 100 characters (not bytes), on one line: no line breaks or control characters, and not only whitespace or invisible characters. Unique within the team, or 409 label_name_taken. */
             name: string;
             /** Format: uuid */
             team_id: string;
@@ -2512,7 +2514,7 @@ export interface components {
             bare: boolean;
             /** @description The letters of the project's ticket ids: 3 to 5 capital letters, unique within the workspace. Optional; omitted means one is chosen from the name - the initials of three or more words, otherwise the first three letters - with a letter added if that is taken. */
             key?: string;
-            /** @description 1 to 100 characters (not bytes), and not only whitespace. */
+            /** @description 1 to 100 characters (not bytes), on one line: no line breaks or control characters, and not only whitespace or invisible characters. */
             name: string;
             /** Format: uuid */
             team_id: string;
@@ -2610,7 +2612,7 @@ export interface components {
             category: "not_started" | "in_progress" | "done";
             /** @description A hue name: slate, blue, teal, green, amber, clay, rust or violet. A #rrggbb hex is accepted and stored as the nearest hue name; anything else is a 422 at body.color. */
             color: string;
-            /** @description 1 to 100 characters, and not only whitespace. */
+            /** @description 1 to 100 characters, on one line: no line breaks or control characters, and not only whitespace or invisible characters. */
             name: string;
             /**
              * Format: int64
@@ -2630,7 +2632,7 @@ export interface components {
              * @default false
              */
             bare: boolean;
-            /** @description 1 to 100 characters (not bytes), and not only whitespace. */
+            /** @description 1 to 100 characters (not bytes), on one line: no line breaks or control characters, and not only whitespace or invisible characters. */
             name: string;
             /** Format: uuid */
             workspace_id: string;
@@ -2668,7 +2670,7 @@ export interface components {
              * @description Must be a status of the project's team, or status_not_found. Omit, or null, for no status.
              */
             status_id?: string | null;
-            /** @description 1 to 200 characters (not bytes), and not only whitespace. */
+            /** @description 1 to 200 characters (not bytes), on one line: no line breaks or control characters, and not only whitespace or invisible characters. */
             title: string;
         };
         CreateTokenInputBody: {
@@ -3136,7 +3138,7 @@ export interface components {
             cursor?: string;
             /**
              * Format: int64
-             * @description Rows per page. Omitted means 50. Over the maximum is rejected, not clamped.
+             * @description Rows per page. Omitted or 0 means 50. Over the maximum is rejected, not clamped.
              */
             limit?: number;
             /**
@@ -3403,7 +3405,7 @@ export interface components {
             filter?: components["schemas"]["Group"];
             /**
              * Format: int64
-             * @description Rows per page. Omitted means 50. Over the maximum is rejected, not clamped.
+             * @description Rows per page. Omitted or 0 means 50. Over the maximum is rejected, not clamped.
              */
             limit?: number;
             /** @description Sort keys, most significant first. A unique tiebreak is always appended. */
@@ -3420,7 +3422,7 @@ export interface components {
             cursor?: string;
             /**
              * Format: int64
-             * @description Rows per page. Omitted means 50. Over the maximum is rejected, not clamped.
+             * @description Rows per page. Omitted or 0 means 50. Over the maximum is rejected, not clamped.
              */
             limit?: number;
             /**
@@ -3569,7 +3571,7 @@ export interface components {
             before_id?: string;
             /**
              * Format: int64
-             * @description Written as given. Prefer before_id or after_id, which pick a position between neighbours.
+             * @description Written as given, from -2147483648 to 2147483647, the range ticket.position stores. Any position read from a ticket can be sent back, a negative one too. Prefer before_id or after_id, which pick a position between neighbours.
              */
             position?: number;
             /**
@@ -3666,9 +3668,9 @@ export interface components {
              * @example https://example.com/api/v1/schemas/ProjectBody.json
              */
             readonly $schema?: string;
-            /** @description The board seeded on creation. Null when bare - a project with no board is legal. */
+            /** @description The project's board: the one seeded on creation, or the oldest it has if that was deleted. Null when it has none - a project with no board is legal. POST /boards/list has them all. */
             board_id: string | null;
-            /** @description One per status the team had. Empty when bare. */
+            /** @description The columns of board_id, in board order; on creation, one per status the team had. Empty when there is no board. GET /boards/{id} has each column whole. */
             columns: components["schemas"]["ProjectColumnBody"][] | null;
             id: string;
             /** @description The letters of the project's ticket ids: 3 to 5 capital letters, unique within the workspace. A ticket of project MMA is MMA-12. Null only for a project created before keys existed and not yet given one. */
@@ -3681,6 +3683,7 @@ export interface components {
             name: string;
             /** Format: int64 */
             position: number;
+            /** @description The status the column holds: the first, in the team's order, when it holds several, and empty when it holds none. */
             status_id: string;
         };
         RegisterInputBody: {
@@ -3753,7 +3756,7 @@ export interface components {
             readonly $schema?: string;
             /** @description A new key: 3 to 5 capital letters, unique within the workspace. Optional; omitted leaves the key as it is. Changing it changes the id of every ticket in the project - MMA-12 becomes MOB-12 - and the numbers stay. */
             key?: string;
-            /** @description 1 to 100 characters (not bytes), and not only whitespace. */
+            /** @description 1 to 100 characters (not bytes), on one line: no line breaks or control characters, and not only whitespace or invisible characters. A stored name from before the one-line rule may be sent back unchanged. */
             name: string;
         };
         RenameTeamInputBody: {
@@ -3763,7 +3766,7 @@ export interface components {
              * @example https://example.com/api/v1/schemas/RenameTeamInputBody.json
              */
             readonly $schema?: string;
-            /** @description 1 to 100 characters (not bytes), and not only whitespace. Unique within the workspace. */
+            /** @description 1 to 100 characters (not bytes), on one line: no line breaks or control characters, and not only whitespace or invisible characters. A stored name from before the one-line rule may be sent back unchanged. Unique within the workspace. */
             name: string;
         };
         ReorderColumnsInputBody: {
@@ -4094,7 +4097,7 @@ export interface components {
             number: number | null;
             /**
              * Format: int64
-             * @description Order within a board column: sort by position, then id. A hint, not a slot - duplicates are legal. Written by POST /tickets/{id}/move; a new ticket goes to the end of its project.
+             * @description Order within a board column: sort by position, then id. A hint, not a slot - duplicates are legal, and a drop to the top can make it negative. Written by POST /tickets/{id}/move; a new ticket goes to the end of its project.
              */
             position: number;
             project_id: string;
@@ -4200,7 +4203,7 @@ export interface components {
             number: number | null;
             /**
              * Format: int64
-             * @description Order within a board column: sort by position, then id. A hint, not a slot - duplicates are legal. Written by POST /tickets/{id}/move; a new ticket goes to the end of its project.
+             * @description Order within a board column: sort by position, then id. A hint, not a slot - duplicates are legal, and a drop to the top can make it negative. Written by POST /tickets/{id}/move; a new ticket goes to the end of its project.
              */
             position: number;
             project_id: string;
@@ -4302,7 +4305,7 @@ export interface components {
              * @description Move the document to this project, or send null to make it team-wide (no project). Omit to leave it where it is. Filing under a project clears a team_id; null files it under the team of the project it leaves. Not the caller's: 422 project_not_found at body.project_id.
              */
             project_id?: string | null;
-            /** @description Up to 200 characters (not bytes). */
+            /** @description Up to 200 characters (not bytes), on one line: no line breaks or control characters, and not only whitespace or invisible characters. A stored title from before the one-line rule may be sent back unchanged. Empty for an untitled document. */
             title: string;
             /**
              * @default normal
@@ -4450,7 +4453,7 @@ export interface components {
              * @description Must be a status of the ticket's project's team, or status_not_found. Null clears it.
              */
             status_id: string | null;
-            /** @description 1 to 200 characters (not bytes), and not only whitespace. */
+            /** @description 1 to 200 characters (not bytes), on one line: no line breaks or control characters, and not only whitespace or invisible characters. A stored title from before the one-line rule may be sent back unchanged. */
             title: string;
         };
     };
