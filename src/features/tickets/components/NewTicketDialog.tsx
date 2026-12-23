@@ -151,6 +151,7 @@ export function NewTicketDialog(props: NewTicketDialogProps) {
             onKeyDown={onKeyDown}
             onConfirm={() => void create()}
             onCancel={props.onClose}
+            keepOnOutsideClick={title().trim() !== '' || description().trim() !== ''}
         >
             <>
                 {/* Asked first when nothing is prefilled (All teams), so the form reads in
