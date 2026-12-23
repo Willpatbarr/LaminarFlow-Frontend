@@ -278,12 +278,20 @@ export function previewConsequence(preview: DeletePreview): string {
         some(preview.folders, 'document folder', 'document folders'),
         some(preview.saved_views, 'saved view', 'saved views'),
     ].filter((part) => part !== undefined)
-    const others = preview.saved_views > 0 ? ", including other people's," : ''
+    const others = whose(preview.saved_views, preview.saved_views_others ?? 0)
     const second =
         rest.length === 0
             ? 'Its box comes off every dashboard.'
             : `Its ${listed(rest)}${others} ${verb(rest, preview.boards + preview.folders + preview.saved_views)} deleted too, and its box comes off every dashboard.`
     return `${first} ${second}`
+}
+
+/** Whose the saved views are, said only when some are not the caller's (a server before
+ *  `saved_views_others` does not say, and nothing is said). */
+function whose(views: number, others: number): string {
+    if (others === 0) return ''
+    if (views === 1) return ", which is someone else's,"
+    return others === 1 ? ", including someone else's," : ", including other people's,"
 }
 
 const some = (count: number, one: string, many: string) => (count === 0 ? undefined : count === 1 ? one : `${count} ${many}`)

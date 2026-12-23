@@ -1304,16 +1304,18 @@ export interface DeletePreview {
     boards: number
     folders: number
     saved_views: number
+    /** Of `saved_views`, the ones the caller does not own. Absent from a server before it. */
+    saved_views_others?: number
     documents_kept: number
 }
 
 const PREVIEW_COUNTS = ['epics', 'sprints', 'milestones', 'boards', 'folders', 'saved_views', 'documents_kept'] as const
 
 /** The server's count of what deleting the project would take (GET .../delete-preview). Null
- *  from a server without it, which answers its path 404 like any unknown one, or one whose
- *  answer lacks a count: the caller then falls back to `projectHasTicketsOnServer`. Throws when
- *  it cannot say: an `ApiProblem` (`project_not_found` among them), or the fetch's own error
- *  with no connection. */
+ *  from a server without it, which answers its path 404 like any unknown one: the caller then
+ *  falls back to `projectHasTicketsOnServer`. Throws when it cannot say: an `ApiProblem`
+ *  (`project_not_found` among them), the fetch's own error with no connection, or an answer
+ *  missing a count or holding one that is not a count (`saved_views_others` may be absent). */
 export async function projectDeletePreview(projectId: string): Promise<DeletePreview | null> {
     const active = running()
     const { data, error, response } = await active.api.GET('/api/v1/projects/{id}/delete-preview', {
@@ -1323,10 +1325,16 @@ export async function projectDeletePreview(projectId: string): Promise<DeletePre
         if (classify(response) === 'not_found' && toProblem(response, error).code !== 'project_not_found') return null
         directFailure(response, error)
     }
-    const counted = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value >= 0
+    const counted = (value: unknown) => typeof value === 'number' && Number.isInteger(value) && value >= 0
     const answer = data as Partial<DeletePreview>
-    if (!answer.tickets || !counted(answer.tickets.open) || !counted(answer.tickets.archived)) return null
-    if (!PREVIEW_COUNTS.every((field) => counted(answer[field]))) return null
+    const whole =
+        typeof answer.tickets === 'object' &&
+        answer.tickets !== null &&
+        counted(answer.tickets.open) &&
+        counted(answer.tickets.archived) &&
+        PREVIEW_COUNTS.every((field) => counted(answer[field])) &&
+        (answer.saved_views_others === undefined || counted(answer.saved_views_others))
+    if (!whole) throw new Error('delete preview: the answer is missing a count')
     return answer as DeletePreview
 }
 
