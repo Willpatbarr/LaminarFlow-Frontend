@@ -307,8 +307,9 @@ const browserConnectivity: Connectivity = {
     },
 }
 
-/** How often the saved views are listed again while the tab is in front: the
- *  change feed says nothing about them (LFW-71). */
+/** How often the saved views are listed again while the tab is in front: an
+ *  older server's change feed says nothing about them (LFW-71). A newer one
+ *  announces them (LFW-128), and the list is then only a check. */
 export const SAVED_VIEWS_EVERY_MS = 15_000
 
 export type StartOptions = {

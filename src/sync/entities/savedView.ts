@@ -1,6 +1,16 @@
 import type { components } from '@/api/schema'
 
-import { answer, listAll, listEach, PAGE_SIZE, type Codec, type Outcome, type RemoteEvent } from '../http'
+import {
+    answer,
+    isNullableString,
+    isString,
+    listAll,
+    listEach,
+    PAGE_SIZE,
+    type Codec,
+    type Outcome,
+    type RemoteEvent,
+} from '../http'
 import type { SavedView, SavedViewFields } from '../types'
 import type { Entity } from './entity'
 
@@ -15,10 +25,13 @@ import type { Entity } from './entity'
 // differs from a ticket, and nothing else:
 //  - the server keeps NO version: no If-Match, no 409. Rows hold a constant 1
 //    and `unversioned` makes the change feed an upsert / remove on the id.
-//  - the server announces NOTHING on the change feed (LAM-86: "no realtime
-//    events"), so `parseEvent` reads no frame. What a teammate, or you on another
-//    device, made, changed or deleted is found by listing: with every hydration,
-//    and on its own every few seconds (`refreshSavedViews`, LFW-71).
+//  - the change feed announces `saved_view.created / updated / deleted` (LFS-77,
+//    LFW-128): a shared view to its team, a private one to its owner alone.
+//    Making a shared view private is `deleted` to the team and then `updated`
+//    to the owner, so the owner's `updated` brings back the id the `deleted`
+//    buried (`revives`). Older servers send none of these: the views are also
+//    listed with every hydration, and on their own every few seconds
+//    (`refreshSavedViews`, LFW-71).
 //  - the list returns the caller's own private views plus the team's shared
 //    ones, per team; this entity lists every team the account has.
 //  - editing and deleting are owner-only: a 403 `saved_view_not_owner` parks the
@@ -68,8 +81,42 @@ export const sameConfig = (a: SavedViewFields['config'], b: SavedViewFields['con
 
 const codec: Codec<SavedView, never> = { row: toSavedView, conflict: () => null }
 
-// Nothing to read: see the header.
-const parseSavedViewEvent = (): RemoteEvent<'saved_view', SavedView> | null => null
+const LAYOUTS: readonly unknown[] = ['list', 'board']
+
+function readSavedView(frame: Record<string, unknown>): SavedView | null {
+    const body = frame.saved_view
+    if (typeof body !== 'object' || body === null) return null
+    const row = body as Record<string, unknown>
+    if (
+        !isString(row.id) ||
+        !isString(row.team_id) ||
+        !isNullableString(row.project_id) ||
+        !isNullableString(row.board_id) ||
+        !LAYOUTS.includes(row.layout) ||
+        !isString(row.name) ||
+        typeof row.is_shared !== 'boolean' ||
+        !isNullableString(row.owner_account_id) ||
+        typeof row.config !== 'object' ||
+        row.config === null ||
+        (row.updated_at !== undefined && !isString(row.updated_at))
+    ) {
+        return null
+    }
+    // The frame's own ids must be the view's, or something is wrong with it.
+    if (frame.saved_view_id !== row.id || frame.team_id !== row.team_id) return null
+    return toSavedView(row as unknown as SavedViewBody)
+}
+
+const EVENTS = { created: 'created', updated: 'updated', deleted: 'archived' } as const
+const PREFIX = 'saved_view.'
+
+function parseSavedViewEvent(frame: Record<string, unknown>): RemoteEvent<'saved_view', SavedView> | null {
+    if (!isString(frame.type) || !frame.type.startsWith(PREFIX)) return null
+    const type = EVENTS[frame.type.slice(PREFIX.length) as keyof typeof EVENTS]
+    if (!type) return null
+    const row = readSavedView(frame)
+    return row ? { entity: 'saved_view', type, row } : null
+}
 
 export const savedViewEntity: Entity<'saved_view'> = {
     name: 'saved_view',
@@ -98,6 +145,9 @@ export const savedViewEntity: Entity<'saved_view'> = {
         }),
         conflictIsArchive: () => false,
         conflictIsBy: () => true,
+        // A private view's frame reaches its owner alone, so one for this account's own
+        // private view means it is there now: the end of shared made private (see the header).
+        revives: (view, accountId) => !view.is_shared && view.owner_account_id === accountId,
     },
 
     remote: {
