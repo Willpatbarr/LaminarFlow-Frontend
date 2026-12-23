@@ -1252,22 +1252,24 @@ export async function renameTeam(teamId: string, name: string): Promise<void> {
     await caughtUp()
 }
 
-/** Renames a project (LAM-149); see renameTeam. */
-export async function renameProject(projectId: string, name: string): Promise<void> {
+/** Renames a project (LAM-149); see renameTeam. `key` changes its ticket id letters too
+ *  (LFW-2: 409 `project_key_taken` when another project has them); absent leaves them. */
+export async function renameProject(projectId: string, name: string, key?: string): Promise<void> {
     const active = running()
     const { data, error, response } = await active.api.PUT('/api/v1/projects/{id}', {
         params: { path: { id: projectId } },
-        body: { name },
+        body: key ? { name, key } : { name },
     })
     if (!data) directFailure(response, error)
     await active.engine.setContextName('project', projectId, data.name, data.key ?? null)
     await caughtUp()
 }
 
-export async function createProject(teamId: string, name: string): Promise<Project> {
+/** `key`: the ticket id letters chosen (LFW-2); absent, the server chooses them from the name. */
+export async function createProject(teamId: string, name: string, key?: string): Promise<Project> {
     const active = running()
     const { data, error, response } = await active.api.POST('/api/v1/projects', {
-        body: { team_id: teamId, name, bare: false },
+        body: key ? { team_id: teamId, name, key, bare: false } : { team_id: teamId, name, bare: false },
     })
     if (!data) directFailure(response, error)
     await rehydrate()

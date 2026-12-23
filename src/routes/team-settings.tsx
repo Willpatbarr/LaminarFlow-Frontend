@@ -6,6 +6,7 @@ import { session } from '@/features/auth'
 import { TeamNameField } from '@/features/tickets/components/NameEditor'
 import { LabelEditor } from '@/features/tickets/components/LabelEditor'
 import { InviteCodeSection } from '@/features/teams/InviteCodeSection'
+import { ProjectsSection } from '@/features/teams/ProjectsSection'
 import { StatusEditor } from '@/features/tickets/components/StatusEditor'
 import { isLoading, labelsForTeam, sync } from '@/sync'
 
@@ -15,7 +16,7 @@ import { Icon } from '@/components/ui/icons/Icon'
 import { DisclosureCaret } from '@/components/ui/DisclosureCaret'
 import { useNarrowScreen } from '@/components/ui/useNarrowScreen'
 
-// /teams/:teamId/settings. The team's name, its invite code (ADR 0009), statuses (LAM-95) and labels (LAM-104); the board's
+// /teams/:teamId/settings. The team's name, its invite code (ADR 0009), its projects (LFW-2), statuses (LAM-95) and labels (LAM-104); the board's
 // column menu opens the same editor (LAM-107).
 export function TeamSettingsPage() {
     const params = useParams<{ teamId: string }>()
@@ -63,6 +64,7 @@ export function TeamSettingsPage() {
                             </section>
                             {/* Owners and admins only (ADR 0009); a member's page has no such section. */}
                             <InviteCodeSection teamId={found().id} role={found().my_role} />
+                            <ProjectsSection teamId={found().id} />
                             <section class="settings__section">
                                 <h2 class="t-section">Statuses</h2>
                                 <p class="t-meta">
