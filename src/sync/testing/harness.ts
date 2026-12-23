@@ -83,6 +83,30 @@ export function manualConnectivity(initiallyOnline = true) {
     }
 }
 
+/** The browser's Web Locks, which jsdom has none of: exclusive locks only, granted in
+ *  the order they were asked for. */
+export function fakeLocks() {
+    const queues = new Map<string, Promise<unknown>[]>()
+    async function request(name: string, ...rest: [LockGrantedCallback<unknown>] | [LockOptions, LockGrantedCallback<unknown>]) {
+        const [options, granted] = rest.length === 1 ? [{} as LockOptions, rest[0]] : rest
+        const queue = queues.get(name) ?? []
+        queues.set(name, queue)
+        if (options.ifAvailable && queue.length > 0) return granted(null)
+        const before = queue.at(-1)
+        const held = (async () => {
+            await before?.catch(() => {})
+            return granted({ name, mode: 'exclusive' })
+        })()
+        queue.push(held)
+        try {
+            return await held
+        } finally {
+            queue.splice(queue.indexOf(held), 1)
+        }
+    }
+    return { request } as unknown as LockManager
+}
+
 /** The tab coming back to the front, when the test says so. */
 export function manualVisibility() {
     const listeners = new Set<() => void>()

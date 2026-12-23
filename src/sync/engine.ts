@@ -11,6 +11,7 @@ import {
     type ServerState,
     type SyncApi,
 } from './remote'
+import type { SendLock } from './sendLock'
 import {
     isTempId,
     newIdempotencyKey,
@@ -130,6 +131,9 @@ export type EngineDeps = {
     accountId: string
     timer?: Timer
     connectivity?: Connectivity
+    /** Keeps two tabs from sending the outbox they share at once. Without one
+     *  this engine sends whenever it can. */
+    sendLock?: SendLock
     backoff?: Backoff
     /** Makes the temporary id for something created locally; `prefix` is the
      *  entity's own (`tmp_` for tickets). */
@@ -1708,13 +1712,31 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
         rows: () => db.write((tx) => tables(tx, entity).rows.all()),
     })
 
+    // Another tab is sending: the worker goes on without, and is woken when that
+    // tab is done, to send whatever it left.
+    let awaitingLock = false
+    function sendWhenFreed(lock: SendLock) {
+        if (awaitingLock) return
+        awaitingLock = true
+        const freed = () => {
+            awaitingLock = false
+            kick()
+        }
+        lock.freed().then(freed, freed)
+    }
+
     // Sends the next entry that may go and stores its answer. False when there is
-    // none, or the engine stopped.
+    // none, another tab is sending, or the engine stopped.
     async function sendNext(listing: boolean): Promise<boolean> {
         if (!canSend(listing)) return false
-        const entry = await pickNext(listing)
-        if (!entry) return false
+        const letGo = deps.sendLock && (await deps.sendLock.take())
+        if (deps.sendLock && !letGo) {
+            sendWhenFreed(deps.sendLock)
+            return false
+        }
         try {
+            const entry = await pickNext(listing)
+            if (!entry) return false
             const context = sendContext(entry.entity)
             const before = listing ? await context.server(entry.entity_id) : undefined
             const outcome = await Promise.race([remote.send(entry, context), halted])
@@ -1728,8 +1750,9 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
             notify(change)
             return true
         } finally {
-            // Also on the early return and on a throw.
+            // Also on the early returns and on a throw.
             inFlight = null
+            letGo?.()
         }
     }
 
