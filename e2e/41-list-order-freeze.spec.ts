@@ -39,13 +39,13 @@ test('after an inline edit, Archive at the same spot archives the edited ticket'
     await connectionIs(page, 'Connected')
     await expect(rowTitles(page)).toHaveText(['Third', 'Second', 'First'])
 
-    await page.getByRole('button', { name: 'Edit First' }).click()
+    await page.getByRole('button', { name: /^Edit \S+ First$/ }).click()
     await page.getByLabel('Title').fill('First, renamed')
     await page.getByRole('button', { name: 'Save', exact: true }).click()
 
     // The renamed row is still last, with its new title.
     await expect(rowTitles(page)).toHaveText(['Third', 'Second', 'First, renamed'])
-    const archive = page.getByRole('button', { name: 'Archive First, renamed' })
+    const archive = page.getByRole('button', { name: /^Archive \S+ First, renamed$/ })
     const box = (await archive.boundingBox())!
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
 
@@ -63,7 +63,7 @@ test('the list re-sorts when the pointer leaves it', async ({ page, context, bas
     await openProject(page, world)
     await connectionIs(page, 'Connected')
 
-    await page.getByRole('button', { name: 'Edit First' }).click()
+    await page.getByRole('button', { name: /^Edit \S+ First$/ }).click()
     await page.getByLabel('Title').fill('First, renamed')
     await page.getByRole('button', { name: 'Save', exact: true }).click()
     await expect(rowTitles(page)).toHaveText(['Third', 'Second', 'First, renamed'])

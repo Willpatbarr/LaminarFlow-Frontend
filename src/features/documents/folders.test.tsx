@@ -92,7 +92,7 @@ describe('folders on a project\'s Documents tab', () => {
         )
         const user = userEvent.setup()
         await screen.findByRole('link', { name: 'Roadmap' })
-        await user.click(screen.getByRole('button', { name: 'Actions for Roadmap' }))
+        await user.click(screen.getByRole('button', { name: /^Actions for Roadmap, updated / }))
         await user.click(await screen.findByRole('menuitem', { name: 'Move to folder…' }))
         const dialog = await screen.findByRole('dialog', { name: 'Move “Roadmap”' })
         await user.selectOptions(within(dialog).getByLabelText('Move to'), 'f-specs')

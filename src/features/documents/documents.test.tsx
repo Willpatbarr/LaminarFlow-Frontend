@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { connectSyncToSession, sync, wipeLocalData } from '@/sync'
 import { doc, docBody, listRoutes, page, PROJECT, TEAM } from '@/sync/testing/harness'
+import { absoluteTime } from '@/features/tickets/relativeTime'
 import { openApp, startAnonymous } from '@/testing/app'
 import { bodyOf, ok } from '@/testing/fetch'
 import { pickProject } from '@/testing/pickers'
@@ -180,6 +181,14 @@ describe('archiving a document (LFW-69)', () => {
     const noContent = (version: number) => new Response(null, { status: 204, headers: { ETag: `"${version}"` } })
     const notes = doc({ id: 'd-1', title: 'Notes', version: 2, body: { content: 'Words' } })
 
+    it('names each row menu by title and when it was updated, so untitled documents differ (LFW-112)', async () => {
+        const times = ['2026-01-03T10:00:00Z', '2026-01-02T10:00:00Z']
+        await openApp('/documents', listRoutes([], times.map((updated_at, i) => doc({ id: `d-${i}`, title: '', updated_at }))))
+        for (const at of times) {
+            expect(await screen.findByRole('button', { name: `Actions for Untitled, updated ${absoluteTime(at)}` })).toBeInTheDocument()
+        }
+    })
+
     it('archives from the row menu at once, and Undo brings it back', async () => {
         const calls: string[] = []
         await openApp('/documents', {
@@ -195,7 +204,7 @@ describe('archiving a document (LFW-69)', () => {
         })
         const user = userEvent.setup()
         await screen.findByRole('link', { name: 'Notes' })
-        await user.click(screen.getByRole('button', { name: 'Actions for Notes' }))
+        await user.click(screen.getByRole('button', { name: /^Actions for Notes, updated / }))
         await user.click(await screen.findByRole('menuitem', { name: 'Archive' }))
 
         expect(await screen.findByText('Archived “Notes”')).toBeInTheDocument()
@@ -273,7 +282,7 @@ describe('archiving a document (LFW-69)', () => {
         await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Archive' }))
         await waitFor(() => expect(sync.outbox).toMatchObject([{ kind: 'archive', state: 'conflict' }]))
         // Its row is back, and cannot be archived again from there.
-        await user.click(await screen.findByRole('button', { name: 'Actions for Notes' }))
+        await user.click(await screen.findByRole('button', { name: /^Actions for Notes, updated / }))
         expect(await screen.findByRole('menuitem', { name: /^Archive/ })).toHaveAttribute('aria-disabled', 'true')
         await user.keyboard('{Escape}')
         await user.click(screen.getByRole('link', { name: 'Notes' }))

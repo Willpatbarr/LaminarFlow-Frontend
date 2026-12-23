@@ -60,6 +60,19 @@ describe('ticket ids', () => {
         expect(sync.projects[0].key).toBe('MOB')
     })
 
+    it('names a row’s Edit and Archive by id and title, so two tickets with one title differ (LFW-112)', async () => {
+        const twins = [
+            ticket({ id: 't-1', title: 'Same', status_id: 's-todo', number: 7 }),
+            ticket({ id: 't-2', title: 'Same', status_id: 's-todo', number: 8 }),
+            ticket({ id: 't-3', title: 'Unnumbered', status_id: 's-todo', number: null }),
+        ]
+        await openApp('/tickets', listRoutes(twins, [], [BOARD]))
+        for (const name of ['LAU-7 Same', 'LAU-8 Same', 'Unnumbered']) {
+            expect(await screen.findByRole('button', { name: `Edit ${name}` })).toBeInTheDocument()
+            expect(screen.getByRole('button', { name: `Archive ${name}` })).toBeInTheDocument()
+        }
+    })
+
     it('shows the id on a board card', async () => {
         await openApp('/boards/b-1', ROUTES)
         const column = await screen.findByRole('region', { name: 'To Do' })

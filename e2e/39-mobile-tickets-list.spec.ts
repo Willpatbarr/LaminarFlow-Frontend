@@ -47,7 +47,7 @@ test('rows stack: long titles are visible and wrap, nothing overlaps, no sideway
     await expect(page.getByRole('dialog', { name: 'View' })).toHaveCount(0)
 
     // Row actions stay reachable, below the title and inside the viewport.
-    const archive = group.getByRole('button', { name: `Archive ${long}` })
+    const archive = group.getByRole('button', { name: new RegExp(`^Archive \\S+ ${long}$`) })
     await expect(archive).toBeVisible()
     const archiveBox = (await archive.boundingBox())!
     expect(archiveBox.x + archiveBox.width).toBeLessThanOrEqual(375)

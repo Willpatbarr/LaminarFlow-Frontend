@@ -82,9 +82,9 @@ describe('the thread on the ticket page', () => {
         expect(items).toHaveLength(2)
         expect(within(items[0]).getByText('You')).toBeInTheDocument()
         expect(within(items[1]).getByText('Someone else')).toBeInTheDocument()
-        expect(within(items[0]).getByRole('button', { name: 'Edit comment' })).toBeInTheDocument()
-        expect(within(items[1]).queryByRole('button', { name: 'Edit comment' })).toBeNull()
-        expect(within(items[1]).queryByRole('button', { name: 'Delete comment' })).toBeNull()
+        expect(within(items[0]).getByRole('button', { name: /^Edit comment/ })).toBeInTheDocument()
+        expect(within(items[1]).queryByRole('button', { name: /^Edit comment/ })).toBeNull()
+        expect(within(items[1]).queryByRole('button', { name: /^Delete comment/ })).toBeNull()
         expect(within(region).queryByText('Elsewhere')).toBeNull()
     })
 
@@ -100,6 +100,30 @@ describe('the thread on the ticket page', () => {
         const items = await within(await thread()).findAllByRole('listitem')
         expect(within(items[0]).getByText('You (via token webd-agent)')).toBeInTheDocument()
         expect(within(items[1]).getByText('You')).toBeInTheDocument()
+    })
+
+    it('names Edit and Delete by the comment they act on, also for two by the same person at the same time (LFW-112)', async () => {
+        const agent = { id: 'tok-1', label: 'webd-agent' }
+        const at = new Date(Date.now() - 2 * 60_000).toISOString()
+        await openApp('/tickets/t-1', {
+            ...listRoutes([ticket({ id: 't-1' })], [], [], {
+                comments: [
+                    comment({ id: 'c-1', created_at: at, via_token: agent }),
+                    comment({ id: 'c-2', body: 'Second', created_at: at, via_token: agent }),
+                ],
+            }),
+        })
+        const region = await thread()
+        await within(region).findAllByRole('listitem')
+        const names = (word: RegExp) => within(region).getAllByRole('button', { name: word }).map((button) => button.getAttribute('aria-label'))
+        expect(names(/^Edit comment/)).toEqual([
+            'Edit comment 1 by You (via token webd-agent), 2 minutes ago',
+            'Edit comment 2 by You (via token webd-agent), 2 minutes ago',
+        ])
+        expect(names(/^Delete comment/)).toEqual([
+            'Delete comment 1 by You (via token webd-agent), 2 minutes ago',
+            'Delete comment 2 by You (via token webd-agent), 2 minutes ago',
+        ])
     })
 
     it('posts a comment at once and sends it with the ticket, the body and a key', async () => {
@@ -217,7 +241,7 @@ describe('the thread on the ticket page', () => {
         })
         const region = await thread()
         const user = userEvent.setup()
-        await user.click(await within(region).findByRole('button', { name: 'Edit comment' }))
+        await user.click(await within(region).findByRole('button', { name: /^Edit comment/ }))
         const box = await within(region).findByRole('textbox', { name: 'Edit comment' })
         await waitFor(() => expect(box).toHaveFocus())
         await user.keyboard('!')
@@ -239,7 +263,7 @@ describe('the thread on the ticket page', () => {
         })
         const region = await thread()
         const user = userEvent.setup()
-        await user.click(await within(region).findByRole('button', { name: 'Edit comment' }))
+        await user.click(await within(region).findByRole('button', { name: /^Edit comment/ }))
         const box = await within(region).findByRole('textbox', { name: 'Edit comment' })
         await waitFor(() => expect(box).toHaveFocus())
         await user.keyboard('!')
@@ -258,7 +282,7 @@ describe('the thread on the ticket page', () => {
         })
         const region = await thread()
         const user = userEvent.setup()
-        await user.click(await within(region).findByRole('button', { name: 'Delete comment' }))
+        await user.click(await within(region).findByRole('button', { name: /^Delete comment/ }))
         await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete' }))
 
         await waitFor(() => expect(within(region).queryByText('First thoughts')).toBeNull())
@@ -272,7 +296,7 @@ describe('the thread on the ticket page', () => {
         })
         const region = await thread()
         const user = userEvent.setup()
-        await user.click(await within(region).findByRole('button', { name: 'Edit comment' }))
+        await user.click(await within(region).findByRole('button', { name: /^Edit comment/ }))
         await user.click(await within(region).findByRole('textbox', { name: 'Edit comment' }))
         await user.keyboard('!')
         await user.click(within(region).getByRole('button', { name: 'Save' }))

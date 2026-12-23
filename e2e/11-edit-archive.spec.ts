@@ -37,7 +37,7 @@ test('create with C, edit inline, archive and undo, each reaching the server', a
 
     // Edit in the list: title and status.
     await page.getByRole('link', { name: '← Tickets' }).click()
-    await page.getByRole('button', { name: 'Edit Plan the launch' }).click()
+    await page.getByRole('button', { name: /^Edit \S+ Plan the launch$/ }).click()
     await page.getByLabel('Title').fill('Plan the launch party')
     await page.getByLabel('Status').selectOption({ label: world.statusNames[0] })
     await page.getByRole('button', { name: 'Save', exact: true }).click()
@@ -51,7 +51,7 @@ test('create with C, edit inline, archive and undo, each reaching the server', a
     expect((await serverTicket(account, id))?.status_id).toBe(world.statusIds[0])
 
     // Archive from the row, then undo.
-    await page.getByRole('button', { name: 'Archive Plan the launch party' }).click()
+    await page.getByRole('button', { name: /^Archive \S+ Plan the launch party$/ }).click()
     // The archived row is held, dimmed, while the pointer is in the list.
     await page.mouse.move(2, 2)
     await page.getByRole('button', { name: 'New ticket' }).focus()
@@ -75,10 +75,10 @@ test('an inline edit and an archive made offline sync when the network returns',
     await connectionIs(page, 'Connected')
 
     await context.setOffline(true)
-    await page.getByRole('button', { name: 'Edit Edit while offline' }).click()
+    await page.getByRole('button', { name: /^Edit \S+ Edit while offline$/ }).click()
     await page.getByLabel('Title').fill('Edited offline')
     await page.getByRole('button', { name: 'Save', exact: true }).click()
-    await page.getByRole('button', { name: 'Archive Archive while offline' }).click()
+    await page.getByRole('button', { name: /^Archive \S+ Archive while offline$/ }).click()
     await page.mouse.move(2, 2)
     await page.getByRole('button', { name: 'New ticket' }).focus()
 
@@ -103,7 +103,7 @@ test('an undo made offline is queued and restores the ticket on reconnect', asyn
     await openProject(page, world)
     await connectionIs(page, 'Connected')
 
-    await page.getByRole('button', { name: 'Archive Undo me offline' }).click()
+    await page.getByRole('button', { name: /^Archive \S+ Undo me offline$/ }).click()
     await expect.poll(async () => await serverTicket(account, ticket.id)).toBeNull()
 
     await context.setOffline(true)

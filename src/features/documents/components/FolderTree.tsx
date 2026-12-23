@@ -8,6 +8,7 @@ import { Modal } from '@/components/ui/Modal'
 import { RowMenu, RowMenuItem } from '@/components/ui/RowMenu'
 import { Select } from '@/components/ui/Select'
 import { denial } from '@/features/auth'
+import { absoluteTime } from '@/features/tickets/relativeTime'
 import {
     createFolder,
     deleteFolder,
@@ -173,11 +174,12 @@ function dropProps(
 
 const countLabel = (count: number) => (count === 1 ? '1 document' : `${count} documents`)
 
-/** A document row's ⋯ menu. */
+/** A document row's ⋯ menu. Its name has the time of the last change too, as many documents
+ *  may be "Untitled" (LFW-112). */
 export function DocumentMenu(props: { document: Doc; title: string; onDialog: (dialog: FolderDialog) => void }) {
     const undecided = () => documentHead(props.document.id)?.state === 'conflict' || documentArchiveOnHold(props.document.id)
     return (
-        <RowMenu label={`Actions for ${props.title}`}>
+        <RowMenu label={`Actions for ${props.title}, updated ${absoluteTime(props.document.updated_at)}`}>
             <RowMenuItem
                 disabledReason={WRITE() ?? (props.document.project_id ? undefined : 'Only a project’s documents go in folders')}
                 onSelect={() => props.onDialog({ kind: 'move-document', document: props.document })}
