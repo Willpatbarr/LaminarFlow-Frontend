@@ -105,3 +105,33 @@ it('does not ask a second time when the feed goes live while the page\'s first l
     await new Promise((resolve) => setTimeout(resolve, 50))
     expect(asked.toSorted()).toEqual(['attachments', 'links'])
 })
+
+it('still asks again on a reconnect for a page opened while the feed was already live (LFW-126)', async () => {
+    const asked: string[] = []
+    const attachments = deferred<void>()
+    const routes = {
+        ...listRoutes([ticket({ id: 't-1' })]),
+        'POST /api/v1/attachments/list': () => {
+            asked.push('attachments')
+            return attachments.promise.then(() => ok({ items: [file], next_cursor: null }))
+        },
+        'GET /api/v1/tickets/t-1': () => ok({ ...ticket({ id: 't-1' }), archived_at: null, documents: [] }),
+    }
+    const history = await openApp('/tickets', routes)
+    await waitFor(() => expect(sync.connection).toBe('connecting'))
+    FakeWebSocket.last.hello()
+    await waitFor(() => expect(sync.connection).toBe('live'))
+
+    // Opened while live; its first request is still out when the feed drops and comes back.
+    history.set({ value: '/tickets/t-1' })
+    await waitFor(() => expect(asked).toEqual(['attachments']))
+    window.dispatchEvent(new Event('offline'))
+    await waitFor(() => expect(sync.connection).not.toBe('live'))
+    window.dispatchEvent(new Event('online'))
+    FakeWebSocket.last.hello()
+    await waitFor(() => expect(sync.connection).toBe('live'))
+
+    await waitFor(() => expect(asked).toEqual(['attachments', 'attachments']))
+    attachments.resolve()
+    expect(await screen.findByText('plan.pdf')).toBeInTheDocument()
+})
