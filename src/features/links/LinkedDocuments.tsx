@@ -1,11 +1,11 @@
-import { createMemo, createSignal, For, onCleanup, onSettled, Show } from 'solid-js'
+import { createEffect, createMemo, createSignal, For, onCleanup, onSettled, Show } from 'solid-js'
 
 import { Button } from '@/components/ui/Button'
 import { Icon } from '@/components/ui/icons/Icon'
 import { Input } from '@/components/ui/Input'
 import { Modal } from '@/components/ui/Modal'
 import { CONTENT_KEY, TITLE_MAX } from '@/features/documents/content'
-import { createDocument, documentById, onDocumentArchive, sync } from '@/sync'
+import { createDocument, documentById, onDocumentArchive, resolveId, sync } from '@/sync'
 
 import { getTicketDocuments, linkDocument, unlinkDocument, type LinkedDocument } from './api'
 import { createLinkFeed } from './feed'
@@ -61,9 +61,11 @@ export function LinkedDocuments(props: LinkedDocumentsProps) {
             .toSorted((a, b) => a.label.localeCompare(b.label) || a.id.localeCompare(b.id))
     })
 
-    async function link(documentId: string, shown: LinkedDocument) {
+    // `ticketId`: the ticket to link to, named when the call is made, so an Undo
+    // can never link to a ticket the page moved on to (LKIT-48).
+    async function link(documentId: string, shown: LinkedDocument, ticketId = props.ticketId) {
         const ok = await feed.add(shown, async () => {
-            const [ticket, document] = await Promise.all([settledId(props.ticketId), settledId(documentId)])
+            const [ticket, document] = await Promise.all([settledId(ticketId), settledId(documentId)])
             if (!ticket.ok) return ticket
             if (!document.ok) return document
             const sent = await linkDocument(ticket.data, document.data)
@@ -84,20 +86,31 @@ export function LinkedDocuments(props: LinkedDocumentsProps) {
         })
     }
 
-    // The Undo offer is this section's: it goes when the section does.
+    // The Undo offer is this section's and this ticket's: it goes when the
+    // section does, or when the page is reused for another ticket (LKIT-48).
     const owner = {}
     onCleanup(() => withdrawRelink(owner))
+    let shownTicket: string | undefined
+    createEffect(
+        () => resolveId(props.ticketId),
+        (id) => {
+            if (shownTicket !== undefined && shownTicket !== id) withdrawRelink(owner)
+            shownTicket = id
+        },
+    )
 
     async function unlink(item: LinkedDocument) {
+        const ticketId = props.ticketId
         const ok = await feed.remove(item.id, async () => {
-            const [ticket, document] = await Promise.all([settledId(props.ticketId), settledId(item.id)])
+            const [ticket, document] = await Promise.all([settledId(ticketId), settledId(item.id)])
             if (!ticket.ok) return ticket
             if (!document.ok) return document
             return unlinkDocument(ticket.data, document.data)
         })
         if (!ok) return
         setAnnouncement(`Unlinked “${titleOf(item.title)}”.`)
-        offerRelink(owner, titleOf(item.title), () => void link(item.id, item))
+        if (resolveId(props.ticketId) !== resolveId(ticketId)) return
+        offerRelink(owner, titleOf(item.title), () => void link(item.id, item, ticketId))
     }
 
     return (

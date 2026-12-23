@@ -1,4 +1,4 @@
-import { createEffect, createSignal, Show } from 'solid-js'
+import { createEffect, createSignal, Show, untrack } from 'solid-js'
 
 import { Toast } from '@/components/ui/Toast'
 import { sync } from '@/sync'
@@ -26,7 +26,7 @@ export function offerRelink(owner: object, title: string, relink: () => void) {
 }
 
 export function withdrawRelink(owner: object) {
-    if (offer()?.owner === owner) setOffer(null)
+    if (untrack(offer)?.owner === owner) setOffer(null)
 }
 
 export function clearUnlinkOffer() {

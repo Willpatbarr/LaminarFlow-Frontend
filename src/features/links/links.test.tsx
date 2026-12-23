@@ -131,6 +131,35 @@ describe('Documents on the ticket page', () => {
         expect(screen.queryByText('Unlinked “Design notes”')).not.toBeInTheDocument()
     })
 
+    it('withdraws the Undo when the page moves on to another ticket, so nothing is linked to it (LKIT-48)', async () => {
+        const { routes, calls } = linkServer({ documents: [linkedDoc()] })
+        const history = await openApp('/tickets/t-1', {
+            ...routes,
+            ...listRoutes(
+                [ticket({ id: 't-1', title: 'Write the outbox', version: 3 }), ticket({ id: 't-2', title: 'Read the inbox', version: 1 })],
+                [doc({ id: 'd-1', title: 'Design notes' }), doc({ id: 'd-2', title: 'Runbook' })],
+            ),
+            'GET /api/v1/tickets/t-2': () => ok({ ...ticket({ id: 't-2', title: 'Read the inbox', version: 1 }), archived_at: null, documents: [] }),
+            'POST /api/v1/tickets/t-2/documents': () => {
+                calls.push('link to t-2')
+                return new Response(null, { status: 204 })
+            },
+        })
+        const user = userEvent.setup()
+        const section = within(await screen.findByRole('region', { name: 'Documents' }))
+        await user.click(await section.findByRole('button', { name: 'Unlink Design notes' }))
+        expect(await screen.findByText('Unlinked “Design notes”')).toBeInTheDocument()
+        await waitFor(() => expect(calls).toEqual(['unlink d-1']))
+
+        // The same page is reused for the next ticket: the offer was about t-1.
+        history.set({ value: '/tickets/t-2' })
+        expect(await screen.findByRole('heading', { level: 1, name: 'Read the inbox' })).toBeInTheDocument()
+        await waitFor(() => expect(screen.queryByText('Unlinked “Design notes”')).not.toBeInTheDocument())
+        expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument()
+        expect(calls).toEqual(['unlink d-1'])
+        expect(within(screen.getByRole('region', { name: 'Documents' })).queryByRole('link', { name: 'Design notes' })).not.toBeInTheDocument()
+    })
+
     it('says what went wrong when the server refuses a link, and lists what it has', async () => {
         const { routes } = linkServer()
         await openApp('/tickets/t-1', {
@@ -247,6 +276,31 @@ describe('Tickets on the document page', () => {
         await user.click(screen.getByRole('button', { name: 'Undo' }))
         expect(await section.findByRole('link', { name: 'Write the outbox' })).toBeInTheDocument()
         await waitFor(() => expect(calls).toEqual(['unlink d-1', 'link d-1']))
+    })
+
+    it('withdraws the Undo when the page moves on to another document (LKIT-48)', async () => {
+        const { routes, calls, state } = linkServer({
+            tickets: [{ id: 't-1', title: 'Write the outbox', archived_at: null }],
+        })
+        state.documents = [linkedDoc()]
+        const history = await openApp('/documents/d-1', {
+            ...routes,
+            'GET /api/v1/documents/d-2': () => ok({ ...docBody({ id: 'd-2', title: 'Runbook' }), tickets: [] }),
+            'POST /api/v1/tickets/t-1/documents': () => {
+                calls.push('link')
+                return new Response(null, { status: 204 })
+            },
+        })
+        const user = userEvent.setup()
+        const section = within(await screen.findByRole('region', { name: 'Tickets' }))
+        await user.click(await section.findByRole('button', { name: 'Unlink Write the outbox' }))
+        await waitFor(() => expect(calls).toEqual(['unlink d-1']))
+        expect(screen.getByText('Unlinked “Write the outbox”')).toBeInTheDocument()
+
+        history.set({ value: '/documents/d-2' })
+        await waitFor(() => expect(screen.queryByText('Unlinked “Write the outbox”')).not.toBeInTheDocument())
+        expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument()
+        expect(calls).toEqual(['unlink d-1'])
     })
 
     it('links a ticket picked from the local store', async () => {
