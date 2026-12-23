@@ -92,6 +92,8 @@
   border-radius: var(--r-card);
   color: var(--text-2);
   text-align: center;
+  /* It names the project (LFW-99). */
+  overflow-wrap: anywhere;
 }
 
 .tickets__empty .t-section {

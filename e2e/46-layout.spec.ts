@@ -211,3 +211,45 @@ test('at 375px a board column is about 85vw wide, a short title is one line, and
     expect(scroller.snap).toContain('x mandatory')
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true)
 })
+
+// LFW-99: a name with a word longer than the screen breaks in the page title; it does
+// not make the page scroll sideways.
+test('at 375px a long unbroken name wraps in the page title, on the project, its documents, its board, an epic and the team', async ({
+    page,
+    context,
+    baseURL,
+}) => {
+    const account = await newAccount('layout-long-name')
+    const world = await projectOf(account)
+    const boardId = await boardIdOf(account, world)
+    const name = `webc ${'Longprojectname'.repeat(4)}`
+    const project = await account.api.PUT('/api/v1/projects/{id}', { params: { path: { id: world.projectId } }, body: { name } })
+    expect(project.response.ok).toBe(true)
+    const team = await account.api.PUT('/api/v1/teams/{id}', { params: { path: { id: world.teamId } }, body: { name } })
+    expect(team.response.ok).toBe(true)
+    const epic = await account.api.POST('/api/v1/epics', {
+        params: { header: { 'Idempotency-Key': crypto.randomUUID() } },
+        body: { project_id: world.projectId, name },
+    })
+    expect(epic.response.ok).toBe(true)
+    await signedInAs(context, account, baseURL!)
+    await page.setViewportSize({ width: 375, height: 812 })
+
+    // The project has no tickets, so its list also says "No tickets in <name> yet".
+    for (const address of [
+        `/projects/${world.projectId}`,
+        `/projects/${world.projectId}/documents`,
+        `/boards/${boardId}`,
+        `/epics/${epic.data!.id}`,
+        `/teams/${world.teamId}`,
+    ]) {
+        await page.goto(address)
+        const title = page.getByRole('heading', { level: 1, name })
+        await expect(title).toBeVisible()
+        if (address === `/projects/${world.projectId}`) await expect(page.getByText(`No tickets in ${name} yet`)).toBeVisible()
+        const found = (await title.boundingBox())!
+        expect.soft(found.x + found.width, `${address}: the title's right edge`).toBeLessThanOrEqual(375)
+        expect.soft(await page.evaluate(() => document.documentElement.scrollWidth), `${address}: the page's width`).toBeLessThanOrEqual(375)
+        await page.screenshot({ path: test.info().outputPath(`${address.split('/').slice(1).join('-')}.png`) })
+    }
+})
