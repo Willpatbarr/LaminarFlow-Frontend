@@ -20,12 +20,12 @@ import { useNarrowScreen } from '@/components/ui/useNarrowScreen'
 export function TeamSettingsPage() {
     const params = useParams<{ teamId: string }>()
     const team = () => sync.teams.find((candidate) => candidate.id === params.teamId)
-    usePageTitle(() => (team() ? `Team settings · ${team()!.name}` : undefined))
     const narrow = useNarrowScreen()
     // The Labels section starts folded on a phone, where eight of them would push
     // the rest of the page far down (LAM-188); its count stays in view.
     const labelsOpen = untrack(() => !narrow())
     const busy = () => session.status === 'unknown' || isLoading()
+    usePageTitle(() => (team() ? `Team settings · ${team()!.name}` : busy() ? undefined : 'Team not found'))
     return (
         <PageLayout>
         <section aria-busy={busy() ? 'true' : undefined}>

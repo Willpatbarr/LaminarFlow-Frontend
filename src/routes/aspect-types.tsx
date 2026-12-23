@@ -1,5 +1,5 @@
 import { useNavigate, useParams } from '@solidjs/router'
-import { Show } from 'solid-js'
+import { createSignal, Show } from 'solid-js'
 
 import { AspectTypeEditor } from '@/features/aspects/components/AspectTypeEditor'
 import { AspectTypeList } from '@/features/aspects/components/AspectTypeList'
@@ -16,8 +16,14 @@ function useTeam() {
     const params = useParams<{ teamId: string; id?: string }>()
     const team = () => sync.teams.find((candidate) => candidate.id === params.teamId)
     const busy = () => session.status === 'unknown' || isLoading()
-    usePageTitle(() => (team() ? `${params.id ? 'Edit aspect type' : 'Aspect types'} · ${team()!.name}` : undefined))
-    return { params, team, busy }
+    // The type the server said it does not have: only the editor asks, so it says.
+    const [missingId, setMissingId] = createSignal<string | null>(null)
+    usePageTitle(() => {
+        if (!team()) return busy() ? undefined : 'Team not found'
+        if (params.id && missingId() === params.id) return 'Aspect type not found'
+        return `${params.id ? 'Edit aspect type' : 'Aspect types'} · ${team()!.name}`
+    })
+    return { params, team, busy, setMissingId }
 }
 
 function NoTeam() {
@@ -76,7 +82,7 @@ export function AspectTypesPage() {
 }
 
 export function AspectTypePage() {
-    const { params, team, busy } = useTeam()
+    const { params, team, busy, setMissingId } = useTeam()
     const navigate = useNavigate()
     return (
         <PageLayout>
@@ -92,7 +98,11 @@ export function AspectTypePage() {
                                 </a>
                             </p>
                             <h1 class="t-screen-title">Edit aspect type</h1>
-                            <AspectTypeEditor typeId={params.id!} onDeleted={() => navigate(`/teams/${found().id}/aspect-types`)} />
+                            <AspectTypeEditor
+                                typeId={params.id!}
+                                onMissing={setMissingId}
+                                onDeleted={() => navigate(`/teams/${found().id}/aspect-types`)}
+                            />
                         </>
                     )}
                 </Show>

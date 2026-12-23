@@ -55,7 +55,7 @@ export function usageSentence({ documents, archived }: TypeUsage) {
     return `Used by ${documents} ${noun}${archived > 0 ? ` (${archived} archived)` : ''}.`
 }
 
-export function AspectTypeEditor(props: { typeId: string; onDeleted?: () => void }) {
+export function AspectTypeEditor(props: { typeId: string; onDeleted?: () => void; onMissing?: (id: string) => void }) {
     const [type, setType] = createSignal<AspectType | null>(null)
     const [loading, setLoading] = createSignal(true)
     const [problem, setProblem] = createSignal<string | null>(null)
@@ -90,6 +90,7 @@ export function AspectTypeEditor(props: { typeId: string; onDeleted?: () => void
             setMissing(false)
         } else if (result.code === 'aspect_type_not_found') {
             setMissing(true)
+            props.onMissing?.(id)
         } else {
             setProblem(result.message)
         }

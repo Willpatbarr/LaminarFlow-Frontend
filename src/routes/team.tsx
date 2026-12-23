@@ -13,8 +13,8 @@ export function TeamPage() {
     const params = useParams<{ teamId: string }>()
     const team = () => sync.teams.find((candidate) => candidate.id === params.teamId)
     const projects = () => sync.projects.filter((project) => project.team_id === params.teamId)
-    usePageTitle(() => (team() ? team()!.name : undefined))
     const busy = () => session.status === 'unknown' || isLoading()
+    usePageTitle(() => team()?.name ?? (busy() ? undefined : 'Team not found'))
     return (
         <PageLayout>
         <section aria-busy={busy() ? 'true' : undefined}>
