@@ -1,6 +1,6 @@
 import type { components } from '@/api/schema'
 
-import { answer, listAll, PAGE_SIZE, type Codec, type Outcome, type RemoteEvent } from '../http'
+import { answer, listAll, listEach, PAGE_SIZE, type Codec, type Outcome, type RemoteEvent } from '../http'
 import type { SavedView, SavedViewFields } from '../types'
 import type { Entity } from './entity'
 
@@ -105,14 +105,13 @@ export const savedViewEntity: Entity<'saved_view'> = {
             const teams = await listAll((cursor) =>
                 api.POST('/api/v1/teams/list', { body: { limit: PAGE_SIZE, cursor } }),
             )
-            const out: SavedView[] = []
-            for (const team of teams) {
+            // Several teams at once (LFW-124), in team order.
+            return listEach(teams, async (team) => {
                 const listed = await listAll((cursor) =>
                     api.POST('/api/v1/saved-views/list', { body: { team_id: team.id, limit: PAGE_SIZE, cursor } }),
                 )
-                out.push(...listed.map(toSavedView))
-            }
-            return out
+                return listed.map(toSavedView)
+            })
         },
 
         async send(api, entry): Promise<Outcome<SavedView, never>> {
