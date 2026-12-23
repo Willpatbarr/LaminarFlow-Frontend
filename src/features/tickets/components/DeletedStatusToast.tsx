@@ -104,7 +104,9 @@ const plain = (board: Board): Board => ({
 /** Deletes a status no open ticket uses and offers Undo. Resolves false if there
  *  was no such status. */
 export async function deleteStatusWithUndo(status: Status, moveTo: string | null): Promise<boolean> {
-    const boards = sync.boards.map(plain)
+    // Only the boards of the status's team can show it, or be given it again.
+    const ofTeam = new Set(sync.projects.filter((project) => project.team_id === status.team_id).map((project) => project.id))
+    const boards = sync.boards.filter((board) => ofTeam.has(board.project_id)).map(plain)
     const movedTo = moveTo ? (sync.statuses.find((other) => other.id === moveTo)?.name ?? null) : null
     const was = { ...status }
     if (!(await deleteStatus(status.id, moveTo))) return false
@@ -167,9 +169,18 @@ async function restore(what: Deleted): Promise<boolean> {
     const id = await madeOnServer(made.id)
     if (!id) return false
     const shown = columnsShowing(status.id, boards)
+    // Read together, and not waited for past ANSWER_WAIT_MS: a board not read by then
+    // is left as it is.
+    const read = new Set<string>()
+    let timer: ReturnType<typeof setTimeout> | undefined
+    await Promise.race([
+        Promise.all(boards.map(async (board) => (await refreshBoard(board.id)) && read.add(board.id))),
+        new Promise((resolve) => (timer = setTimeout(resolve, ANSWER_WAIT_MS))),
+    ])
+    clearTimeout(timer)
     let complete = true
     for (const before of boards) {
-        if (!(await refreshBoard(before.id))) {
+        if (!read.has(before.id)) {
             if (shown.has(before.id)) complete = false
             continue
         }
