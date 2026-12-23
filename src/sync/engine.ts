@@ -241,6 +241,10 @@ export type SyncEngine = {
      *  null while tickets, archived ones too, use it). */
     deleteStatus(id: string, moveTo: string | null): Promise<boolean>
 
+    /** Reads one board from the server and takes it as the server's copy, as the
+     *  feed's `board.updated` would. Resolves false when it could not be read. */
+    refreshBoard(id: string): Promise<boolean>
+
     /** Changes a board's name or columns (rename, hide or show, reorder, map statuses).
      *  `patch` replaces `columns` whole, so pass every column. */
     updateBoard(id: string, patch: Partial<BoardFields>): Promise<boolean>
@@ -1583,20 +1587,22 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
     // The board seeded with a project made elsewhere, read and applied as a board.updated would
     // be (so a board this client already holds, or has edits queued for, is handled as that
     // frame is). A failure is left for the next hydration to repair.
-    async function fetchBoard(projectId: string, boardId: string): Promise<void> {
+    async function fetchBoard(projectId: string | null, boardId: string): Promise<boolean> {
         try {
             const { data } = await deps.api.GET('/api/v1/boards/{id}', { params: { path: { id: boardId } } })
-            if (!data || !isRunning()) return
+            if (!data || !isRunning()) return false
             await applyRemote({
                 type: 'board.updated',
                 actor_id: '',
                 at: new Date().toISOString(),
-                project_id: projectId,
+                project_id: projectId ?? data.project_id,
                 board_id: boardId,
                 board: data,
             })
+            return true
         } catch {
             // Offline or refused: nothing is lost, a hydration brings the board.
+            return false
         }
     }
 
@@ -2074,6 +2080,7 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
         createStatus: (status) => create('status', status),
         updateStatus: (id, patch) => update('status', id, patch),
         deleteStatus: (id, moveTo) => archive('status', id, { move_to: moveTo }),
+        refreshBoard: (id) => (isRunning() ? fetchBoard(null, id) : Promise.resolve(false)),
         updateBoard: (id, patch) => update('board', id, patch),
         createDocument: (document) => create('document', document),
         updateDocument: (id, patch, options) => update('document', id, patch, options),

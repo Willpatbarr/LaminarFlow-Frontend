@@ -2,8 +2,20 @@ import { createEffect, createSignal, Show } from 'solid-js'
 
 import { api } from '@/api/client'
 import { Toast } from '@/components/ui/Toast'
-import { settledId } from '@/features/links/settled'
-import { boardById, createStatus, deleteStatus, sync, updateBoard, type Board, type BoardColumn, type Status } from '@/sync'
+import {
+    boardById,
+    createStatus,
+    deleteStatus,
+    discard,
+    isTempId,
+    refreshBoard,
+    resolveId,
+    sync,
+    updateBoard,
+    type Board,
+    type BoardColumn,
+    type Status,
+} from '@/sync'
 
 /*
 ┌─ tickets ───────────────────────────────────────
@@ -14,18 +26,26 @@ import { boardById, createStatus, deleteStatus, sync, updateBoard, type Board, t
 │      columnsShowing · restoredColumns   the board bookkeeping (pure, for tests)
 */
 // A status no open ticket uses is deleted at once (the Swift app does the same), so
-// Undo is the way back, as for an archive. Undo makes the status again with its
-// name, colour, category and place, and puts it back in the board columns that
-// showed it. Archived tickets the server moved stay where they went: this app does
-// not hold archived tickets, so it cannot say how many there were.
+// Undo is the way back, as for an archive. While the delete is still in the outbox
+// (offline, or refused and parked) Undo withdraws it: the same status, under the
+// same id, with its columns untouched. Once the server has applied it, Undo makes
+// the status again with its name, colour, category and place, and puts it back in
+// the board columns that showed it. Archived tickets the server moved stay where they
+// went: this app does not hold archived tickets, so it cannot say how many there were.
+// An Undo that cannot be finished says so (a toast with role alert) instead of
+// stopping quietly.
 
 type Deleted = { status: Status; movedTo: string | null; boards: Board[] }
 
 const [deleted, setDeleted] = createSignal<Deleted | null>(null)
+// The name of a status whose Undo could not be finished.
+const [unfinished, setUnfinished] = createSignal<string | null>(null)
 
-/** Waits for the server's change feed to place a status made again. */
-const PLACED_WAIT_MS = 5_000
+/** How long Undo waits for a delete on the wire, or for the status made again, to be answered. */
+const ANSWER_WAIT_MS = 15_000
 const EVERY_MS = 150
+
+const pause = () => new Promise((resolve) => setTimeout(resolve, EVERY_MS))
 
 /** Where a status shows: each board's columns that hold it. The server unmaps a
  *  deleted status from every column, so Undo puts it back in these. */
@@ -95,10 +115,43 @@ export async function deleteStatusWithUndo(status: Status, moveTo: string | null
 /** For tests, and for sign-out. */
 export function clearDeletedStatus() {
     setDeleted(null)
+    setUnfinished(null)
 }
 
-async function restore(what: Deleted) {
+/** Takes the delete back while the server has not applied it: never sent, or refused
+ *  and parked. A delete on the wire is waited for. `applied` when it is no longer in
+ *  the outbox (the server did it), `unknown` when it was still on the wire after the wait. */
+async function withdrawDelete(statusId: string): Promise<'withdrawn' | 'applied' | 'unknown'> {
+    const started = Date.now()
+    for (;;) {
+        const entry = sync.outbox.find((one) => one.entity === 'status' && one.kind === 'archive' && one.entity_id === statusId)
+        if (!entry) return 'applied'
+        // `discard` refuses the entry on the wire; it is asked again after a moment.
+        if ((entry.attempts === 0 || entry.state !== 'pending') && (await discard(entry.id))) return 'withdrawn'
+        if (Date.now() - started >= ANSWER_WAIT_MS) return 'unknown'
+        await pause()
+    }
+}
+
+/** The status made again, by the id the server gave it; null when the server has not
+ *  taken it (refused, or no answer in time). */
+async function madeOnServer(tempId: string): Promise<string | null> {
+    const started = Date.now()
+    for (;;) {
+        const id = resolveId(tempId)
+        if (!isTempId(id)) return id
+        const parked = sync.outbox.some((one) => one.entity_id === tempId && one.state !== 'pending')
+        if (parked || Date.now() - started >= ANSWER_WAIT_MS) return null
+        await pause()
+    }
+}
+
+/** Resolves false when the Undo could not be finished. */
+async function restore(what: Deleted): Promise<boolean> {
     const { status, boards } = what
+    const withdrawn = await withdrawDelete(status.id)
+    if (withdrawn === 'withdrawn') return true
+    if (withdrawn === 'unknown') return false
     const made = await createStatus({
         team_id: status.team_id,
         name: status.name,
@@ -106,25 +159,32 @@ async function restore(what: Deleted) {
         category: status.category,
         position: status.position,
     })
+    // Made offline, it was never on a board: there is nothing to put back.
+    if (isTempId(status.id)) return true
     // A board column names statuses by their real id: wait for the server's answer,
-    // then (briefly) for the change feed to bring the columns it put the new status in.
-    const settled = await settledId(made.id)
-    if (!settled.ok) return
-    const id = settled.data
+    // then read each board as the server has it now (where it put the new status),
+    // rather than waiting for the change feed, which may be slow or down.
+    const id = await madeOnServer(made.id)
+    if (!id) return false
     const shown = columnsShowing(status.id, boards)
-    const placed = () => [...shown.keys()].every((boardId) => boardById(boardId)?.columns.some((column) => column.status_ids.includes(id)))
-    for (const started = Date.now(); !placed() && Date.now() - started < PLACED_WAIT_MS; ) {
-        await new Promise((resolve) => setTimeout(resolve, EVERY_MS))
-    }
+    let complete = true
     for (const before of boards) {
+        if (!(await refreshBoard(before.id))) {
+            if (shown.has(before.id)) complete = false
+            continue
+        }
         const board = boardById(before.id)
         if (!board) continue
         if (!shown.has(board.id) && !board.columns.some((column) => column.status_ids.includes(id))) continue
+        // Only the columns that still exist: if every one that showed it is gone,
+        // the board is left as the server placed the status.
+        const wanted = new Set([...(shown.get(board.id) ?? [])].filter((columnId) => board.columns.some((column) => column.id === columnId)))
+        if (shown.has(board.id) && wanted.size === 0) continue
         const { columns, drop } = restoredColumns(
             plain(board).columns,
             id,
             status.id,
-            shown.get(board.id) ?? new Set(),
+            wanted,
             new Set(before.columns.map((column) => column.id)),
         )
         // The board's outbox entry cannot delete a column, so one made just for the
@@ -142,6 +202,7 @@ async function restore(what: Deleted) {
             })
         if (!same) await updateBoard(board.id, { columns })
     }
+    return complete
 }
 
 // "Deleted status “Review”" with Undo. One at a time, like every undo toast here, and
@@ -155,15 +216,33 @@ export function DeletedStatusToast() {
         },
     )
 
-    function undo() {
+    async function undo() {
         const what = deleted()
         if (!what) return
         setDeleted(null)
-        void restore(what)
+        setUnfinished(null)
+        let done = false
+        try {
+            done = await restore(what)
+        } catch {
+            // Signed out while it waited (nothing is running any more), or a call failed.
+        }
+        if (!done && sync.active) setUnfinished(what.status.name)
     }
 
     return (
-        <Show when={deleted()}>
+        <>
+            <Show when={unfinished()}>
+                {(name) => (
+                    <Toast
+                        role="alert"
+                        title={`Could not finish undoing the delete of “${name()}”`}
+                        detail="Check the team's statuses and the board columns."
+                        onDismiss={() => setUnfinished(null)}
+                    />
+                )}
+            </Show>
+            <Show when={deleted()}>
             {(what) => (
                 <Toast
                     hue="blue"
@@ -171,10 +250,11 @@ export function DeletedStatusToast() {
                     title={deletedToast(what().status.name, what().movedTo).title}
                     detail={deletedToast(what().status.name, what().movedTo).detail}
                     action="Undo"
-                    onAction={undo}
-                    onDismiss={clearDeletedStatus}
+                    onAction={() => void undo()}
+                    onDismiss={() => setDeleted(null)}
                 />
             )}
-        </Show>
+            </Show>
+        </>
     )
 }

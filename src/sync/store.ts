@@ -98,7 +98,7 @@ import { identifierOf, isTempId } from './types'
 ║      savedViewById, savedViewsForTeam, canEditSavedView, savedViewHead,
 ║      createSavedView, updateSavedView, deleteSavedView   saved list and board views (LAM-118)
 ║      askForSavedView                         one view as the server has it now (LFW-71)
-║      boardById, boardsForProject, boardHead, updateBoard   boards and their columns (LAM-107)
+║      boardById, boardsForProject, boardHead, updateBoard, refreshBoard   boards and their columns (LAM-107)
 ║      documentById, documentSyncState, documentHead, createDocument, updateDocument,
 ║      archiveDocument, unarchiveDocument, documentArchiveOnHold   the same, for documents (LAM-125)
 ║      foldersForProject, folderById, folderHead, createFolder, updateFolder, deleteFolder   document folders
@@ -1008,6 +1008,14 @@ export async function updateStatus(id: string, patch: Partial<StatusFields>): Pr
  *  of the same team). Pass null only when there is no other status. */
 export async function deleteStatus(id: string, moveTo: string | null): Promise<boolean> {
     const found = await running().engine.deleteStatus(resolveId(id), moveTo === null ? null : resolveId(moveTo))
+    await caughtUp()
+    return found
+}
+
+/** Reads one board from the server now, instead of waiting for the change feed to
+ *  bring it. Resolves false when it could not be read (offline, refused). */
+export async function refreshBoard(id: string): Promise<boolean> {
+    const found = await running().engine.refreshBoard(id)
     await caughtUp()
     return found
 }
