@@ -1,6 +1,6 @@
 import { useNavigate } from '@solidjs/router'
 import type { JSX } from '@solidjs/web'
-import { createEffect, createMemo, createSignal, createUniqueId, For, Match, Show, Switch, untrack } from 'solid-js'
+import { createEffect, createMemo, createSignal, createUniqueId, For, Match, onCleanup, Show, Switch, untrack } from 'solid-js'
 
 import { can, denial } from '@/features/auth'
 import { Button } from '@/components/ui/Button'
@@ -39,7 +39,7 @@ import { LinkedTickets } from '@/features/links/LinkedTickets'
 import { decidedRequestsFor, openRequestsFor } from '@/features/review/feed'
 import { OpenRequestsCount, ReviewPanel } from '@/features/review/ReviewPanel'
 import { offerTicketLink } from '@/features/links/mentionOffer'
-import { notifyMadeAspect } from './MadeAspectToast'
+import { notifyMadeAspect, registerFieldSave } from './MadeAspectToast'
 import { notifyReviewRequested } from '@/features/review/ReviewRequestedToast'
 import { ReviewableField, type ReviewContext } from '@/features/review/ReviewableField'
 
@@ -330,9 +330,14 @@ function DocumentEditor(props: DocumentEditorProps) {
                     doc={props.doc}
                     disabled={locked()}
                     text={content.value}
-                    onMade={async (field) => {
+                    onMade={async (fields) => {
                         content.reset()
-                        notifyMadeAspect({ documentId: props.doc.id, fieldId: field.id, fieldLabel: field.label })
+                        notifyMadeAspect({
+                            documentId: props.doc.id,
+                            fieldId: fields[0].id,
+                            fieldLabel: fields[0].label,
+                            fields: fields.map((field) => ({ id: field.id, label: field.label })),
+                        })
                     }}
                 />
             </Show>
@@ -607,6 +612,8 @@ function AspectFieldEditor(props: AspectFieldEditorProps) {
             ),
         { base: () => documentById(props.docId)?.version ?? null, key: () => props.docId, same: sameRow },
     )
+    // Undo of "Make this an Aspect" saves what is being typed here first (LKIT-56).
+    onCleanup(registerFieldSave(() => props.docId, () => value.flush()))
     let wasDirty = false
     createEffect(
         () => value.dirty(),
@@ -685,8 +692,8 @@ type MakeAspectProps = {
     disabled: boolean
     /** What the editor holds now, including words not yet saved. */
     text: () => string
-    /** Called with the field the text went into. */
-    onMade: (field: AspectField) => Promise<void>
+    /** Called with the type's fields in order: the first is where the text went. */
+    onMade: (fields: AspectField[]) => Promise<void>
 }
 
 // "Make this an Aspect": pick a type, and the document becomes one through the
@@ -719,7 +726,7 @@ function MakeAspect(props: MakeAspectProps) {
                 return
             }
             await updateDocument(props.doc.id, { type: 'aspect', aspect_type_id: typeId, body })
-            await props.onMade(orderedFields(fetched.data)[0])
+            await props.onMade(orderedFields(fetched.data))
         } finally {
             setBusy(false)
         }
