@@ -112,7 +112,7 @@ type SideNavProps = {
     /** The Search button at the top of the rail (LAM-183). Absent: none. `hint` is
      *  the shortcut written beside it. */
     search?: { onClick: (button: HTMLButtonElement) => void; hint?: string }
-    /** The Settings button in the foot, above Log out (LAM-200); `hint` is the key written
+    /** The Settings button in the foot, above Sign out (LAM-200); `hint` is the key written
      *  beside it. The router marks it `aria-current` on /settings and `data-active` under it
      *  (/settings/tokens), which the stylesheet reads. Absent: none. */
     settings?: { href: string; hint?: string }
@@ -159,7 +159,7 @@ export function initialsOf(name: string): string {
 //
 // Loading draws the same rail: the monogram's circle, a bar for the name, a
 // 32px row for each link the caller listed (so the placeholder is as tall as the
-// real rail will be), and a row where Log out goes. `status` and `onLogout` are
+// real rail will be), and a row where Sign out goes. `status` and `onLogout` are
 // not shown - a connection indicator or a way out of a session nobody has
 // confirmed yet would be a lie.
 export function SideNav(props: SideNavProps) {
@@ -487,12 +487,12 @@ export function SideNav(props: SideNavProps) {
                                     <button
                                         type="button"
                                         class="side-nav__logout t-body"
-                                        aria-label="Log out"
-                                        data-tip={collapsed() ? 'Log out' : undefined}
+                                        aria-label="Sign out"
+                                        data-tip={collapsed() ? 'Sign out' : undefined}
                                         onClick={props.onLogout}
                                     >
                                         <Icon class="side-nav__icon" name="logout" />
-                                        <span class="side-nav__label">Log out</span>
+                                        <span class="side-nav__label">Sign out</span>
                                     </button>
                                 </Show>
                             </div>

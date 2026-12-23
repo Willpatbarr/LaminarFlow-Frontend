@@ -264,7 +264,7 @@ describe('logging out', () => {
         const history = await openApp('/tickets', { ...listRoutes([ticket()]), ...loggedOut })
         await screen.findByRole('link', { name: /Write the outbox/ })
 
-        await userEvent.setup().click(screen.getByRole('button', { name: 'Log out' }))
+        await userEvent.setup().click(screen.getByRole('button', { name: 'Sign out' }))
 
         await vi.waitFor(() => expect(history.get()).toBe('/login'))
         expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
@@ -280,10 +280,10 @@ describe('logging out', () => {
         await editTitle('Edited')
         const user = userEvent.setup()
 
-        await user.click(screen.getByRole('button', { name: 'Log out' }))
+        await user.click(screen.getByRole('button', { name: 'Sign out' }))
 
-        const dialog = screen.getByRole('dialog', { name: 'Log out?' })
-        expect(dialog).toHaveTextContent("You have 1 change that hasn't synced. Logging out will discard it.")
+        const dialog = screen.getByRole('dialog', { name: 'Sign out?' })
+        expect(dialog).toHaveTextContent("You have 1 change that hasn't synced. Signing out will discard it.")
         // The safe answer has focus.
         expect(within(dialog).getByRole('button', { name: 'Stay signed in' })).toHaveFocus()
         await user.click(within(dialog).getByRole('button', { name: 'Stay signed in' }))
@@ -303,8 +303,8 @@ describe('logging out', () => {
         await updateTicket('t-1', { description: 'And more' })
         const user = userEvent.setup()
 
-        await user.click(screen.getByRole('button', { name: 'Log out' }))
-        await user.click(screen.getByRole('button', { name: 'Log out and discard' }))
+        await user.click(screen.getByRole('button', { name: 'Sign out' }))
+        await user.click(screen.getByRole('button', { name: 'Sign out and discard' }))
 
         await vi.waitFor(() => expect(history.get()).toBe('/login'))
         expect(sync.outbox).toEqual([])

@@ -196,7 +196,7 @@ describe('logout', () => {
         await screen.findByRole('heading', { name: 'Dashboard' })
         stubFetch({ 'POST /api/v1/auth/logout': () => new Response(null, { status: 204 }) })
 
-        await userEvent.setup().click(screen.getByRole('button', { name: 'Log out' }))
+        await userEvent.setup().click(screen.getByRole('button', { name: 'Sign out' }))
 
         expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument()
         expect(session.status).toBe('anonymous')
@@ -208,7 +208,7 @@ describe('logout', () => {
         const history = mount('/missing/42')
         await screen.findByRole('heading', { name: 'Page not found' })
         stubFetch({ 'POST /api/v1/auth/logout': () => new Response(null, { status: 204 }) })
-        await userEvent.setup().click(screen.getByRole('button', { name: 'Log out' }))
+        await userEvent.setup().click(screen.getByRole('button', { name: 'Sign out' }))
         expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument()
 
         history.set({ value: '/missing/42' })
@@ -229,7 +229,7 @@ describe('logout', () => {
             },
         })
 
-        await userEvent.setup().click(screen.getByRole('button', { name: 'Log out' }))
+        await userEvent.setup().click(screen.getByRole('button', { name: 'Sign out' }))
 
         expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument()
         await vi.waitFor(() => expect(history.get()).toBe('/login'))

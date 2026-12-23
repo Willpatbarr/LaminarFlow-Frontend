@@ -34,7 +34,7 @@ it('renders the shell in its loading state, not the login screen, until /auth/me
     expect(rail).toHaveAttribute('aria-busy', 'true')
     expect(within(rail).getByRole('status')).toHaveTextContent('Loading navigation')
     expect(within(rail).queryByRole('link')).not.toBeInTheDocument()
-    expect(within(rail).queryByRole('button', { name: 'Log out' })).not.toBeInTheDocument()
+    expect(within(rail).queryByRole('button', { name: 'Sign out' })).not.toBeInTheDocument()
 
     // The routed page (the dashboard) is in its own loading state: exactly one
     // status in the main area, and no boxes, no links, no "Add a project" to press.

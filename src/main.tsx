@@ -22,7 +22,7 @@ connectSyncToSession()
 // in in another tab) is re-checked when the tab or the network comes back.
 watchExpiredSession()
 
-// Back after "Log out" can restore a frozen page that still thinks it is signed
+// Back after "Sign out" can restore a frozen page that still thinks it is signed
 // in; a logout in another tab is the same news. Treated as signed out, not expired.
 watchLogoutElsewhere()
 
