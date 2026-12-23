@@ -71,6 +71,9 @@ export function defaultMoveTarget(deleted: Pick<Status, 'category'>, choices: Pi
     return (choices.find((choice) => choice.category === deleted.category) ?? choices[0])?.id ?? ''
 }
 
+// A row's control that opens the delete: its Delete button, or its ⋯ menu on a phone.
+const ROW_DELETE = '.status-editor__actions > button:last-child, .row-menu__trigger'
+
 type StatusEditorProps = {
     teamId: string
 }
@@ -94,27 +97,34 @@ export function StatusEditor(props: StatusEditorProps) {
 
     const using = (id: string) => sync.tickets.filter((ticket) => ticket.status_id === id).length
 
-    // The status whose place a deleted one's tickets take by default: the one
-    // before it, or the first after it. Statuses not yet sent cannot be named.
-    function neighbour(id: string): string | null {
-        const others = statuses().filter((status) => !isTempId(status.id))
-        const at = others.findIndex((status) => status.id === id)
-        return (others[at - 1] ?? others[at + 1] ?? null)?.id ?? null
-    }
+    const [announcement, setAnnouncement] = createSignal('')
+    let list: HTMLUListElement | undefined
 
-    function askDelete(status: Status) {
-        // Nothing open uses it: no question to ask. Archived tickets that do
-        // are moved with it - the server refuses a delete that would strand them.
-        if (using(status.id) === 0 && neighbour(status.id)) {
-            void deleteStatus(status.id, neighbour(status.id))
-        } else {
-            setDeleting(status)
-        }
+    async function confirmDelete(status: Status, moveTo: string | null) {
+        // The row that had the focus goes away: the one after it takes it, else the
+        // one before (LFW-111). Found now, while the deleted row still has a place.
+        const at = statuses().findIndex((other) => other.id === status.id)
+        const beside = list?.children[at + 1] ?? list?.children[at - 1]
+        const name = status.name
+        setDeleting(null)
+        // Emptied first, so that a second delete is announced too.
+        setAnnouncement('')
+        if (!(await deleteStatus(status.id, moveTo))) return
+        setAnnouncement(`Deleted ${name}.`)
+        // With no row left, the field that adds one.
+        const next = beside?.querySelector<HTMLElement>(ROW_DELETE) ?? list?.parentElement?.querySelector<HTMLElement>('.status-editor__new input')
+        next?.focus()
     }
 
     return (
         <section class="status-editor" aria-label="Statuses">
-            <ul class="status-editor__list" aria-label="Status order">
+            <ul
+                ref={(el) => {
+                    list = el
+                }}
+                class="status-editor__list"
+                aria-label="Status order"
+            >
                 <For each={statuses()} keyed={(status) => status.id}>
                     {(status, index) => (
                         <StatusRow
@@ -131,7 +141,7 @@ export function StatusEditor(props: StatusEditorProps) {
                             }}
                             onMove={(by) => void place(status().id, index() + by)}
                             onMoveTo={(to) => void place(status().id, to)}
-                            onDelete={() => askDelete(status())}
+                            onDelete={() => setDeleting(status())}
                         />
                     )}
                 </For>
@@ -149,10 +159,14 @@ export function StatusEditor(props: StatusEditorProps) {
                         choices={statuses().filter((other) => other.id !== status.id && !isTempId(other.id))}
                         count={using(status.id)}
                         teamId={props.teamId}
+                        onConfirm={(moveTo) => void confirmDelete(status, moveTo)}
                         onClose={() => setDeleting(null)}
                     />
                 )}
             </Show>
+            <p class="visually-hidden" role="status">
+                {announcement()}
+            </p>
         </section>
     )
 }
@@ -393,6 +407,8 @@ type DeleteDialogProps = {
     choices: Status[]
     count: number
     teamId: string
+    /** Called with the status the tickets move to, or null when there is none. */
+    onConfirm: (moveTo: string | null) => void
     onClose: () => void
 }
 
@@ -415,20 +431,22 @@ function landings(statusId: string, targetId: string, teamId: string): string[] 
 function DeleteDialog(props: DeleteDialogProps) {
     const [target, setTarget] = createSignal(untrack(() => defaultMoveTarget(props.status, props.choices)))
     const none = () => props.choices.length === 0
+    // The server refuses a delete that would strand archived tickets, so they move too.
+    const uses = () =>
+        props.count === 0
+            ? 'No open ticket uses this status. Archived tickets that do move to the status you pick.'
+            : `${props.count} ${props.count === 1 ? 'ticket uses' : 'tickets use'} this status. They move to the status you pick.`
     return (
         <Modal
             title={`Delete “${props.status.name}”`}
             consequence={
                 none()
                     ? 'It is the team’s last status. It can only be deleted while no ticket exists.'
-                    : `${props.count} ${props.count === 1 ? 'ticket uses' : 'tickets use'} this status. They move to the status you pick.`
+                    : uses()
             }
             confirm="Delete status"
             destructive
-            onConfirm={() => {
-                void deleteStatus(props.status.id, target() || null)
-                props.onClose()
-            }}
+            onConfirm={() => props.onConfirm(target() || null)}
             onCancel={props.onClose}
         >
             <Show when={!none()}>

@@ -294,23 +294,66 @@ describe('delete', () => {
         expect(dialog).toHaveTextContent('the “Done” column')
     })
 
-    it('does not ask when no open ticket uses it, and moves any archived ones to its neighbour', async () => {
+    // LFW-111: a status cannot be brought back, so even an unused one is asked about.
+    it('asks before deleting a status no open ticket uses, and Cancel keeps it', async () => {
         const user = userEvent.setup()
-        let query = ''
-        await openApp(SETTINGS, {
-            ...listRoutes([]),
-            [`DELETE ${BASE}/s-done`]: (request) => {
-                query = new URL(request.url).search
-                return new Response(null, { status: 204 })
-            },
-        })
+        await openApp(SETTINGS, listRoutes([]))
         await screen.findByLabelText('Name of Done')
 
         await user.click(screen.getByRole('button', { name: 'Delete Done' }))
+        const dialog = await screen.findByRole('dialog', { name: /Delete .Done./ })
+        expect(dialog).toHaveTextContent('No open ticket uses this status')
+        await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
 
-        expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-        await waitFor(() => expect(rows().map(nameOf)).toEqual(['To Do', 'In Progress']))
-        await waitFor(() => expect(query).toBe('?move_to=s-doing'))
+        await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+        expect(rows().map(nameOf)).toEqual(['To Do', 'In Progress', 'Done'])
+        expect(screen.getByRole('button', { name: 'Delete Done' })).toHaveFocus()
+    })
+
+    it('says what was deleted and moves the focus to the row beside it, each time (LFW-111)', async () => {
+        const user = userEvent.setup()
+        const queries: string[] = []
+        const gone = (request: Request) => {
+            queries.push(new URL(request.url).search)
+            return new Response(null, { status: 204 })
+        }
+        await openApp(SETTINGS, {
+            ...listRoutes([]),
+            [`DELETE ${BASE}/s-todo`]: gone,
+            [`DELETE ${BASE}/s-done`]: gone,
+        })
+        await screen.findByLabelText('Name of Done')
+        const region = within(screen.getByRole('region', { name: 'Statuses' })).getByRole('status')
+        expect(region).toBeEmptyDOMElement()
+
+        // The last row: the one before it. The first row: the one after it.
+        for (const [name, target] of [['Done', 'In Progress'], ['To Do', 'In Progress']] as const) {
+            screen.getByRole('button', { name: `Delete ${name}` }).focus()
+            await user.keyboard('{Enter}')
+            const dialog = await screen.findByRole('dialog', { name: new RegExp(`Delete .${name}.`) })
+            await user.selectOptions(within(dialog).getByLabelText('Move tickets to'), target)
+            await user.click(within(dialog).getByRole('button', { name: 'Delete status' }))
+
+            await waitFor(() => expect(region).toHaveTextContent(`Deleted ${name}.`))
+            await waitFor(() => expect(screen.queryByLabelText(`Name of ${name}`)).not.toBeInTheDocument())
+            expect(screen.getByRole('button', { name: 'Delete In Progress' })).toHaveFocus()
+        }
+        expect(rows().map(nameOf)).toEqual(['In Progress'])
+        await waitFor(() => expect(queries).toEqual(['?move_to=s-doing', '?move_to=s-doing']))
+    })
+
+    it('moves the focus to the new status field when the last status goes (LFW-111)', async () => {
+        const user = userEvent.setup()
+        await openApp(SETTINGS, {
+            ...listRoutes([]),
+            'POST /api/v1/teams/list': () => page([{ ...TEAM, statuses: [TEAM.statuses[0]] }]),
+            [`DELETE ${BASE}/s-todo`]: () => new Response(null, { status: 204 }),
+        })
+        await user.click(await screen.findByRole('button', { name: 'Delete To Do' }))
+        await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete status' }))
+
+        await waitFor(() => expect(screen.getByLabelText('New status name')).toHaveFocus())
+        expect(screen.queryByLabelText('Name of To Do')).not.toBeInTheDocument()
     })
 })
 
@@ -349,6 +392,21 @@ describe('on a phone', () => {
         await user.click(within(menu).getByRole('menuitem', { name: 'Move down' }))
 
         await waitFor(() => expect(order).toEqual(['s-doing', 's-todo', 's-done']))
+    })
+
+    it('asks before a delete from the menu, and gives the focus to the next row\'s menu (LFW-111)', async () => {
+        phone()
+        const user = userEvent.setup()
+        await openApp(SETTINGS, { ...listRoutes([]), [`DELETE ${BASE}/s-todo`]: () => new Response(null, { status: 204 }) })
+        await screen.findByLabelText('Name of To Do')
+
+        await user.click(screen.getByRole('button', { name: 'Actions for To Do' }))
+        await user.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'Delete' }))
+        const dialog = await screen.findByRole('dialog', { name: /Delete .To Do./ })
+        await user.click(within(dialog).getByRole('button', { name: 'Delete status' }))
+
+        await waitFor(() => expect(rows().map(nameOf)).toEqual(['In Progress', 'Done']))
+        await waitFor(() => expect(screen.getByRole('button', { name: 'Actions for In Progress' })).toHaveFocus())
     })
 
     it('puts a Colour section in the row menu, and choosing a hue sends it', async () => {
