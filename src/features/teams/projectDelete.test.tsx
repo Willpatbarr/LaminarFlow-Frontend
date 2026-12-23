@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { connectSyncToSession, sync, updateTicket, wipeLocalData } from '@/sync'
 import { deferred, doc, listRoutes, page, PROJECT, TEAM, ticket } from '@/sync/testing/harness'
 import { ME_BODY, openApp, type Routes } from '@/testing/app'
-import { bodyOf, problem } from '@/testing/fetch'
+import { bodyOf, ok, problem } from '@/testing/fetch'
 import { ALL_PERMISSIONS } from '@/testing/permissions'
 
 // LFW-2: deleting a project from the team's settings, as the Swift app does: it says what goes
@@ -25,9 +25,15 @@ afterEach(async () => {
 const SETTINGS = `/teams/${TEAM.id}/settings`
 const DELETE = `DELETE /api/v1/projects/${PROJECT.id}`
 
+const PREVIEW = `GET /api/v1/projects/${PROJECT.id}/delete-preview`
+// A backend from before the delete preview answers its path as any unknown one: 404 not_found.
+const oldBackend = () => problem(404, 'not_found')
+
 async function openDelete(routes: Routes, me: object = ME_BODY) {
     const user = userEvent.setup()
-    await openApp(SETTINGS, routes, me)
+    // Unless a test says otherwise, the server is one without the preview, as the live one is.
+    const old = Object.fromEntries(['p-1', 'p-2', 'p-3'].map((id) => [`GET /api/v1/projects/${id}/delete-preview`, oldBackend]))
+    await openApp(SETTINGS, { ...old, ...routes }, me)
     const section = await screen.findByRole('region', { name: 'Projects' })
     return { user, section }
 }
@@ -257,5 +263,129 @@ describe('focus after a delete', () => {
         await user.click(confirm)
         await waitFor(() => expect(within(section).queryByText('Zephyr')).toBeNull())
         await waitFor(() => expect(within(section).getByRole('button', { name: 'Edit Launch' })).toHaveFocus())
+    })
+})
+
+// What a delete would take, counted by the server, archived tickets included: no list shows
+// archived tickets, so without it a project of archived tickets alone went after one confirm.
+function preview(counts: Partial<Record<'open' | 'archived', number>> & Record<string, number> = {}) {
+    const { open = 0, archived = 0, ...rest } = counts
+    return ok({
+        tickets: { open, archived },
+        epics: 0,
+        sprints: 0,
+        milestones: 0,
+        boards: 1,
+        folders: 0,
+        saved_views: 0,
+        documents_kept: 0,
+        ...rest,
+    })
+}
+
+describe('the delete preview', () => {
+    async function openWith(answer: () => Response | Promise<Response>, seen: unknown[] = []) {
+        const del = vi.fn(() => new Response(null, { status: 204 }))
+        const { user, section } = await openDelete({
+            ...listRoutes(),
+            ...ticketCheck(() => page([]), seen),
+            [PREVIEW]: answer,
+            [DELETE]: del,
+        })
+        await user.click(await within(section).findByRole('button', { name: 'Delete Launch' }))
+        const dialog = await screen.findByRole('dialog', { name: 'Delete “Launch”' })
+        return { user, dialog, del }
+    }
+
+    it('asks for the name when every ticket is archived, and counts them', async () => {
+        const seen: unknown[] = []
+        const { user, dialog, del } = await openWith(() => preview({ archived: 2 }), seen)
+        expect(
+            await within(dialog).findByText(
+                '2 archived tickets are deleted for good, with all comments and files. Its board is deleted too, and its box comes off every dashboard.',
+            ),
+        ).toBeInTheDocument()
+        const confirm = within(dialog).getByRole('button', { name: 'Delete project' })
+        expect(confirm).toBeDisabled()
+        await user.type(within(dialog).getByLabelText('Type Launch to delete it'), 'Launch')
+        await user.click(confirm)
+        await waitFor(() => expect(del).toHaveBeenCalledTimes(1))
+        // The preview settles it; the open-ticket list is not asked.
+        expect(seen).toEqual([])
+    })
+
+    it('deletes after one confirm when the server counts no ticket at all', async () => {
+        const { user, dialog, del } = await openWith(() => preview())
+        expect(
+            await within(dialog).findByText('This project has no tickets. Its board is deleted too, and its box comes off every dashboard.'),
+        ).toBeInTheDocument()
+        await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Delete project' })).toBeEnabled())
+        expect(within(dialog).queryByRole('textbox')).toBeNull()
+        await user.click(within(dialog).getByRole('button', { name: 'Delete project' }))
+        await waitFor(() => expect(del).toHaveBeenCalledTimes(1))
+    })
+
+    it('says the exact counts in the same sentences', async () => {
+        const { dialog } = await openWith(() =>
+            preview({ open: 3, archived: 1, epics: 1, sprints: 2, boards: 2, folders: 1, saved_views: 3, documents_kept: 2 }),
+        )
+        expect(
+            await within(dialog).findByText(
+                "3 tickets and 1 archived ticket are deleted for good, with all comments and files. So are the project's epic and 2 sprints. Its 2 boards, document folder and 3 saved views, including other people's, are deleted too, and its box comes off every dashboard.",
+            ),
+        ).toBeInTheDocument()
+        expect(within(dialog).getByText('Its 2 documents are kept, in Core, outside any folder.')).toBeInTheDocument()
+        expect(within(dialog).getByLabelText('Type Launch to delete it')).toBeInTheDocument()
+    })
+
+    it('says what goes with a project of no tickets', async () => {
+        const { dialog } = await openWith(() => preview({ milestones: 1, boards: 0 }))
+        expect(
+            await within(dialog).findByText(
+                "This project has no tickets. Its milestone is deleted too, and can't be brought back. Its box comes off every dashboard.",
+            ),
+        ).toBeInTheDocument()
+    })
+
+    it.each([
+        ['has no preview (404)', oldBackend],
+        ['answers without the counts', () => ok({})],
+    ])('falls back to asking for one open ticket when the server %s', async (_, answer) => {
+        const seen: unknown[] = []
+        const { dialog } = await openWith(answer, seen)
+        await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Delete project' })).toBeEnabled())
+        expect(within(dialog).queryByRole('textbox')).toBeNull()
+        expect(seen).toEqual([{ filter: { field: 'project', op: 'eq', value: PROJECT.id }, limit: 1 }])
+    })
+
+    it.each([
+        ['the server fails', () => problem(500, 'internal')],
+        ['there is no connection', () => Promise.reject(new TypeError('Failed to fetch'))],
+        ['the project is gone', () => problem(404, 'project_not_found')],
+    ])('asks for the name when %s', async (_, answer) => {
+        const seen: unknown[] = []
+        const { dialog } = await openWith(answer as () => Response, seen)
+        await new Promise((resolve) => setTimeout(resolve, 50))
+        expect(within(dialog).getByLabelText('Type Launch to delete it')).toBeInTheDocument()
+        expect(within(dialog).getByRole('button', { name: 'Delete project' })).toBeDisabled()
+        expect(seen).toEqual([])
+    })
+
+    it('asks for the name while the preview is coming', async () => {
+        const answer = deferred()
+        const { dialog } = await openWith(() => answer.promise)
+        expect(within(dialog).getByLabelText('Type Launch to delete it')).toBeInTheDocument()
+        expect(within(dialog).getByRole('button', { name: 'Delete project' })).toBeDisabled()
+        answer.resolve(preview() as Response)
+        await waitFor(() => expect(within(dialog).queryByLabelText('Type Launch to delete it')).toBeNull())
+    })
+
+    it('keeps asking for the name when this copy holds a ticket the server does not count', async () => {
+        const del = vi.fn(() => new Response(null, { status: 204 }))
+        const { user, section } = await openDelete({ ...listRoutes([ticket({ id: 't-1' })]), [PREVIEW]: () => preview(), [DELETE]: del })
+        await user.click(await within(section).findByRole('button', { name: 'Delete Launch' }))
+        const dialog = await screen.findByRole('dialog', { name: 'Delete “Launch”' })
+        await new Promise((resolve) => setTimeout(resolve, 50))
+        expect(within(dialog).getByLabelText('Type Launch to delete it')).toBeInTheDocument()
     })
 })

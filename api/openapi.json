@@ -1799,6 +1799,77 @@
         ],
         "type": "object"
       },
+      "DeletePreviewBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/DeletePreviewBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "boards": {
+            "description": "Boards a delete takes.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "documents_kept": {
+            "description": "Documents a delete keeps, archived ones included: they move to the project's team.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "epics": {
+            "description": "Epics a delete takes, archived ones included.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "folders": {
+            "description": "Document folders a delete takes.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "milestones": {
+            "description": "Milestones a delete takes, archived ones included.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "saved_views": {
+            "description": "Saved views of this project a delete takes: everyone's, shared or private. Team-wide views are not counted, as they stay.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sprints": {
+            "description": "Sprints a delete takes.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "tickets": {
+            "$ref": "#/components/schemas/TicketCounts",
+            "description": "The project's tickets, live and archived. A delete takes both, with their comments, files and history."
+          }
+        },
+        "required": [
+          "tickets",
+          "epics",
+          "sprints",
+          "milestones",
+          "boards",
+          "folders",
+          "saved_views",
+          "documents_kept"
+        ],
+        "type": "object"
+      },
       "DocumentBody": {
         "additionalProperties": false,
         "properties": {
@@ -5223,6 +5294,28 @@
           "current",
           "changed_by",
           "changed_at"
+        ],
+        "type": "object"
+      },
+      "TicketCounts": {
+        "additionalProperties": false,
+        "properties": {
+          "archived": {
+            "description": "Archived tickets, which no list shows but a delete takes all the same.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "open": {
+            "description": "Live tickets: the ones every list shows.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "open",
+          "archived"
         ],
         "type": "object"
       },
@@ -9454,6 +9547,46 @@
           }
         },
         "summary": "Create a board on a project"
+      }
+    },
+    "/api/v1/projects/{id}/delete-preview": {
+      "get": {
+        "description": "Read-only: the counts `DELETE /projects/{id}` would remove, and the documents it would keep. Archived tickets are counted apart from live ones, as no list reports them: a client asks for this before a delete, so a project whose tickets are all archived is not taken for an empty one. Anyone who may read the project may read this; 404 as for `GET /projects/{id}`.",
+        "operationId": "get-project-delete-preview",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletePreviewBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Count what deleting a project would take, without deleting it"
       }
     },
     "/api/v1/review-requests": {
