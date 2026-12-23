@@ -18,6 +18,12 @@
   cursor: pointer;
 }
 
+/* --accent is only 4:1 on the light banner's tint, so the link takes the
+   banner's own text colour and its underline marks it (LFW-91). */
+.banner .board__link {
+  color: inherit;
+}
+
 .board__columns {
   display: flex;
   align-items: flex-start;
