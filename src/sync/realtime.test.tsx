@@ -115,7 +115,8 @@ describe('the connection', () => {
     })
 })
 
-// The feed has no saved view events, so the client lists them again itself (LFW-71).
+// An older server's feed has no saved view events, so the client lists them again itself
+// (LFW-71); a newer one announces them, and they show at once (LFW-128).
 describe('saved views made or deleted by somebody else', () => {
     const view = (id: string, name: string) => ({
         id,
@@ -154,6 +155,30 @@ describe('saved views made or deleted by somebody else', () => {
         clock.advance(SAVED_VIEWS_EVERY_MS)
         await settled(() => expect(names()).toEqual(['New']))
         expect(lists()).toBe(before)
+    })
+
+    it('show at once when the feed announces them, without a list (LFW-128)', async () => {
+        const { lists } = await openWith([view('sv-1', 'Old')])
+        const asked = () =>
+            vi.mocked(fetch).mock.calls.filter(([request]) => (request as Request).url.endsWith('/saved-views/list')).length
+        const before = [lists(), asked()]
+        const announce = (type: string, body: ReturnType<typeof view>) =>
+            FakeWebSocket.last.receive({
+                type: `saved_view.${type}`,
+                saved_view_id: body.id,
+                team_id: body.team_id,
+                actor_id: 'acc-other',
+                at: body.updated_at,
+                saved_view: body,
+            })
+
+        announce('created', view('sv-2', 'New'))
+        await settled(() => expect(names()).toEqual(['New', 'Old']))
+        announce('updated', view('sv-1', 'Renamed'))
+        await settled(() => expect(names()).toEqual(['New', 'Renamed']))
+        announce('deleted', view('sv-2', 'New'))
+        await settled(() => expect(names()).toEqual(['Renamed']))
+        expect([lists(), asked()]).toEqual(before)
     })
 
     it('wait while the tab is hidden, and are asked for when it is shown', async () => {

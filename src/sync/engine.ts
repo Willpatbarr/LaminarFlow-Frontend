@@ -187,9 +187,9 @@ export type SyncEngine = {
     idle(): Promise<void>
     /** Pulls every list from the server. Resolves true if it was applied. */
     hydrate(): Promise<boolean>
-    /** Lists the saved views alone again: the change feed never mentions them
-     *  (LFW-71). Does nothing while offline or paused; a failure is not
-     *  reported, the next call asks again. */
+    /** Lists the saved views alone again: for a server whose change feed never
+     *  mentions them (LFW-71; newer ones do, LFW-128). Does nothing while offline or
+     *  paused; a failure is not reported, the next call asks again. */
     refreshSavedViews(): void
     status(): EngineStatus
     /** The four writes, for any registered entity. Each shows its result in the
@@ -1372,11 +1372,12 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
 
         // An unversioned entity's frames are all at version 1: there is nothing
         // to compare with the server's copy, so a frame is an upsert. The buried
-        // check still holds - a deleted id is never used again.
-        if (server && !rulesFor(entity).unversioned && row.version <= server.version) return false
-        if (row.version <= (buried.get(id) ?? 0)) return false
-        buried.delete(id)
+        // check still holds - a deleted id is never used again - but for the one
+        // frame an entity says brings it back (a saved view made private, LFW-128).
         const rules = rulesFor(entity)
+        if (server && !rules.unversioned && row.version <= server.version) return false
+        if (row.version <= (buried.get(id) ?? 0) && !rules.revives?.(row, accountId)) return false
+        buried.delete(id)
         const held = rules.carry ? (server ?? (await rows.get(id))) : undefined
         const next = held ? rules.carry!(row, held) : row
         await copies.put(next)
