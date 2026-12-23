@@ -339,13 +339,25 @@ describe('SideNav default width (LAM-185)', () => {
         expect(container.querySelector('.side-nav--collapsed')).toBeNull()
     })
 
-    it('remembers an explicit choice, which beats the tablet default', async () => {
+    // LFW-80: expanded is an overlay on a tablet, so a remembered one would cover every page load.
+    it('starts as the rail on a tablet even when expanded was the last choice, which a desktop keeps', async () => {
+        screenIs('desktop')
+        localStorage.setItem('lf-side-nav-collapsed', '0')
+        const desktop = render(nav)
+        expect(desktop.container.querySelector('.side-nav--collapsed')).toBeNull()
+        desktop.unmount()
+
         screenIs('tablet')
-        const first = render(nav)
+        const tablet = render(nav)
+        expect(tablet.container.querySelector('.side-nav--collapsed')).not.toBeNull()
+        expect(tablet.container.querySelector('.side-nav__backdrop')).toBeNull()
         await userEvent.setup().click(screen.getByRole('button', { name: 'Expand sidebar' }))
-        first.unmount()
-        const second = render(nav)
-        expect(second.container.querySelector('.side-nav--collapsed')).toBeNull()
+        expect(tablet.container.querySelector('.side-nav--collapsed')).toBeNull()
+        tablet.unmount()
+
+        const reloaded = render(nav)
+        expect(reloaded.container.querySelector('.side-nav--collapsed')).not.toBeNull()
+        expect(localStorage.getItem('lf-side-nav-collapsed')).toBe('0')
     })
 
     it('keeps a stored collapse on a desktop, and never collapses inside the phone drawer', () => {
