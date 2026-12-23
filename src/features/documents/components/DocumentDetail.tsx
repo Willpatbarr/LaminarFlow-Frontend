@@ -309,7 +309,7 @@ function DocumentEditor(props: DocumentEditorProps) {
         // Leave first: the row disappears the moment it is archived, and this
         // page would show "not found" for a frame on the way out.
         const archiving = id()
-        navigate('/documents')
+        navigate('/documents', { state: { focusHeading: true } })
         void archiveDocumentWithUndo(archiving)
     }
 

@@ -245,6 +245,7 @@ describe('archiving a document (LFW-69)', () => {
 
         expect(await screen.findByText('Archived “Notes two”')).toBeInTheDocument()
         expect(await screen.findByRole('button', { name: 'New document' })).toBeInTheDocument()
+        await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: 'Documents' })).toHaveFocus())
         await waitFor(() => expect(sync.outbox).toEqual([]))
         expect(sync.documents).toEqual([])
 
@@ -265,6 +266,8 @@ describe('archiving a document (LFW-69)', () => {
         await user.click(await screen.findByRole('button', { name: 'Archive document' }))
         expect(await screen.findByText('Archived “Notes”')).toBeInTheDocument()
         expect(screen.queryByRole('dialog', { name: 'Document actions' })).not.toBeInTheDocument()
+        // The button is gone with the page: the focus lands on the list's heading, not on nothing.
+        await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: 'Documents' })).toHaveFocus())
     })
 
     it('an archive that collided with an edit is decided on the page: keep theirs, or archive anyway', async () => {
