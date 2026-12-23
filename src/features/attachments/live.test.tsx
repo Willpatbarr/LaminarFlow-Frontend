@@ -84,3 +84,19 @@ it("does not ask again for another ticket's files", async () => {
     await new Promise((resolve) => setTimeout(resolve, 50))
     expect(state.asked).toBe(asked)
 })
+
+it('asks once for a burst of events, not once per file', async () => {
+    const { state, routes } = server([file('a-1', 'plan.pdf')])
+    await openApp('/tickets/t-1', routes)
+    await live()
+    expect(await screen.findByText('plan.pdf')).toBeInTheDocument()
+    const asked = state.asked
+
+    state.files = Array.from({ length: 20 }, (_, i) => file(`b-${i}`, `drop-${i}.pdf`))
+    for (const f of state.files) {
+        FakeWebSocket.last.receive({ type: 'attachment.created', attachment_id: f.id, actor_id: 'acc-other', ticket_id: 't-1', attachment: f })
+    }
+    expect(await screen.findByText('drop-19.pdf')).toBeInTheDocument()
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    expect(state.asked - asked).toBe(1)
+})

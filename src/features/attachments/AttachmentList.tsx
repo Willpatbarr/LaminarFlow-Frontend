@@ -34,6 +34,8 @@ type Props = {
 }
 
 const ANNOUNCEMENT_MS = 6000
+// How long a run of attachment events is let settle before the list is read again.
+const EVENT_SETTLE_MS = 100
 
 type Sending = { id: number; name: string; fraction: number; waiting: boolean }
 
@@ -100,13 +102,20 @@ export function AttachmentList(props: Props) {
         () => loading > 0,
     )
 
-    // A teammate's upload or delete (LFW-102); our own arrives too and costs one read.
+    // A teammate's upload or delete (LFW-102); our own arrives too. A burst (twenty
+    // files dropped at once) is one read, a moment after the last of it.
+    let eventReload: ReturnType<typeof setTimeout> | undefined
     const offAttachments = onAttachmentEvent((event) => {
         const owner = untrack(() => ownerOf(props.parent))
         const ours = owner.ticketId !== undefined ? event.ticketId === owner.ticketId : event.documentId === owner.documentId
-        if (ours) void reload()
+        if (!ours) return
+        clearTimeout(eventReload)
+        eventReload = setTimeout(() => void reload(), EVENT_SETTLE_MS)
     })
-    onCleanup(offAttachments)
+    onCleanup(() => {
+        offAttachments()
+        clearTimeout(eventReload)
+    })
 
     // An image pasted into one of the page's editors.
     // (Not on mount: the effect above has just loaded the list, LAM-164.)

@@ -496,6 +496,9 @@ describe('archiving from the list, with undo', () => {
             'DELETE /api/v1/tickets/t-1': () => noContent(3),
         })
         const user = userEvent.setup()
+        // In a browser the router keeps route state on the history entry; the test's memory
+        // history does not, so the entry is given it by hand.
+        window.history.replaceState({ focusHeading: true }, '')
         await user.click(await screen.findByRole('button', { name: 'Archive ticket' }))
 
         // At once, as from a list row: no question first, Undo after (LKIT-33).
@@ -504,6 +507,8 @@ describe('archiving from the list, with undo', () => {
         expect(screen.getByRole('button', { name: 'Undo' })).toBeInTheDocument()
         // The button went with its page: the focus lands on the list's heading, not on the body (LFW-127).
         await vi.waitFor(() => expect(screen.getByRole('heading', { level: 1, name: 'Tickets' })).toHaveFocus())
+        // Read once: coming Back or Forward to this entry later does not take the focus again.
+        await vi.waitFor(() => expect(window.history.state).not.toHaveProperty('focusHeading'))
     })
 
     it('on a phone, archiving from the ticket page puts the focus on the list heading too (LFW-127)', async () => {
