@@ -1,4 +1,5 @@
-import { useParams } from '@solidjs/router'
+import { useLocation, useParams } from '@solidjs/router'
+import { onSettled } from 'solid-js'
 
 import { PageLayout } from '@/components/ui/PageLayout'
 import { session } from '@/features/auth'
@@ -14,8 +15,21 @@ import { usePageTitle } from './pageTitle'
 // a temporary id.
 export function DocumentsPage() {
     usePageTitle(() => 'Documents')
+    // Arriving from a document just archived: the button that was pressed went with its
+    // page, so the focus starts here rather than nowhere (LKIT-33).
+    const location = useLocation<{ focusHeading?: boolean } | undefined>()
+    let heading: HTMLHeadingElement | undefined
+    onSettled(() => {
+        if (location.state?.focusHeading) heading?.focus()
+    })
     return (
-        <PageLayout title={<h1 class="t-screen-title">Documents</h1>}>
+        <PageLayout
+            title={
+                <h1 ref={(el) => (heading = el)} class="t-screen-title" tabindex="-1">
+                    Documents
+                </h1>
+            }
+        >
             <DocumentList loading={session.status === 'unknown'} />
         </PageLayout>
     )
