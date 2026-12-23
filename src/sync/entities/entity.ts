@@ -105,10 +105,11 @@ export type EntityRules<N extends EntityName> = {
      *  server says. Where it says nothing, true: an identical copy is then taken
      *  to be ours, and adopting an identical copy loses nothing. */
     conflictIsBy(conflict: Conflict<N>, accountId: string): boolean
-    /** True for a frame that brings back an id an earlier deleted frame buried, which
-     *  is otherwise never used again. Only a saved view has one: shared made private
-     *  is deleted to the team, then updated to its owner (docs/realtime.md). */
-    revives?(row: Row<N>, accountId: string): boolean
+    /** True for a frame (`row`) that brings back an id the deleted frame `buried` buried, which
+     *  is otherwise never used again; an id deleted here never comes back. Only a saved view has
+     *  one: shared made private is deleted to the team, then updated to its owner
+     *  (docs/realtime.md). */
+    revives?(row: Row<N>, buried: Row<N>, accountId: string): boolean
 }
 
 /** What a send may look at besides its entry: the local database, read-only.
@@ -162,5 +163,5 @@ export type LooseRules = {
     rebaseWas?(was: Record<string, unknown>, current: any): Record<string, unknown>
     conflictIsArchive(conflict: any): boolean
     conflictIsBy(conflict: any, accountId: string): boolean
-    revives?(row: any, accountId: string): boolean
+    revives?(row: any, buried: any, accountId: string): boolean
 }

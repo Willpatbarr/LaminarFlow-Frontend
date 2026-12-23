@@ -386,6 +386,10 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
     // an unarchive is above it and clears it. A few bytes per archived row
     // for the length of the session.
     const buried = new Map<string, number>()
+    // The frame that buried an id, kept only for an entity with `revives`: whether a later frame
+    // brings the id back depends on what the deleted one said (LFW-128). Our own archive leaves
+    // none, so nothing brings back what was deleted here.
+    const buriedBy = new Map<string, unknown>()
 
     // What each row archived here held when it went: the local row at first, then
     // the server's copy once the archive is answered (an edit ahead of it may have
@@ -962,6 +966,7 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
                     // Our own archive. Its echo says so; a late echo of an
                     // earlier write must not bring the row back before it.
                     if (entry.base_version !== null) buried.set(entry.entity_id, entry.base_version + 1)
+                    buriedBy.delete(entry.entity_id)
                     // The id leaves the tickets that had it, as the feed's
                     // `<name>.deleted` would make it.
                     if (entry.entity in RELEASES) await release(tx, entry.entity as keyof typeof RELEASES, entry.entity_id)
@@ -980,6 +985,7 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
                         if (entry.kind === 'archive') {
                             const { current } = outcome.conflict
                             buried.set(entry.entity_id, Math.max(current.version, buried.get(entry.entity_id) ?? 0))
+                            buriedBy.delete(entry.entity_id)
                             await archived(tx, entry, current.version, current)
                             return {}
                         }
@@ -1358,6 +1364,7 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
         if (type === 'archived') {
             if (server && row.version < server.version) return false
             buried.set(id, Math.max(row.version, buried.get(id) ?? 0))
+            if (rulesFor(entity).revives) buriedBy.set(id, row)
             // Whether or not this device held the resource, it may hold tickets
             // that name it.
             if (entity in RELEASES) await release(tx, entity as keyof typeof RELEASES, id)
@@ -1373,11 +1380,15 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
         // An unversioned entity's frames are all at version 1: there is nothing
         // to compare with the server's copy, so a frame is an upsert. The buried
         // check still holds - a deleted id is never used again - but for the one
-        // frame an entity says brings it back (a saved view made private, LFW-128).
+        // frame an entity says brings back what a frame buried (a saved view made private, LFW-128).
         const rules = rulesFor(entity)
         if (server && !rules.unversioned && row.version <= server.version) return false
-        if (row.version <= (buried.get(id) ?? 0) && !rules.revives?.(row, accountId)) return false
+        if (row.version <= (buried.get(id) ?? 0)) {
+            const by = buriedBy.get(id)
+            if (by === undefined || !rules.revives?.(row, by, accountId)) return false
+        }
         buried.delete(id)
+        buriedBy.delete(id)
         const held = rules.carry ? (server ?? (await rows.get(id))) : undefined
         const next = held ? rules.carry!(row, held) : row
         await copies.put(next)

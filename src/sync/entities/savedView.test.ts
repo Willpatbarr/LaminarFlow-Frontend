@@ -254,6 +254,25 @@ describe('the change feed', () => {
         ])
     })
 
+    it('does not bring back the owner\'s private view it deleted, whatever comes late', async () => {
+        const { engine, db } = await started({}, [BUGS, TEAM_VIEW])
+        // BUGS is acc-me's own private view: deleted on another device, then a late update.
+        await engine.applyRemote(frame('deleted', BUGS, { actor_id: 'acc-me' }))
+        await engine.applyRemote(frame('updated', { ...BUGS, name: 'Late' }, { actor_id: 'acc-me' }))
+        expect((await views(db)).map((view) => view.id)).toEqual(['sv-2'])
+    })
+
+    it('does not bring back a view deleted here when a late update of it arrives', async () => {
+        const { engine, db } = await started({ 'DELETE /api/v1/saved-views/sv-1': () => new Response(null, { status: 204 }) }, [
+            BUGS,
+            TEAM_VIEW,
+        ])
+        await engine.archive('saved_view', 'sv-1')
+        await engine.idle()
+        await engine.applyRemote(frame('updated', { ...BUGS, name: 'Late' }, { actor_id: 'acc-me' }))
+        expect((await views(db)).map((view) => view.id)).toEqual(['sv-2'])
+    })
+
     it('does not bring back someone else\'s private view, which never reaches this account', async () => {
         const { engine, db } = await started({}, [BUGS, TEAM_VIEW])
         await engine.applyRemote(frame('deleted', TEAM_VIEW))
