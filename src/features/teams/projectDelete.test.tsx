@@ -2,10 +2,10 @@ import { screen, waitFor, within } from '@solidjs/testing-library'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { connectSyncToSession, sync, wipeLocalData } from '@/sync'
-import { doc, listRoutes, PROJECT, TEAM, ticket } from '@/sync/testing/harness'
+import { connectSyncToSession, sync, updateTicket, wipeLocalData } from '@/sync'
+import { deferred, doc, listRoutes, page, PROJECT, TEAM, ticket } from '@/sync/testing/harness'
 import { ME_BODY, openApp, type Routes } from '@/testing/app'
-import { problem } from '@/testing/fetch'
+import { bodyOf, problem } from '@/testing/fetch'
 import { ALL_PERMISSIONS } from '@/testing/permissions'
 
 // LFW-2: deleting a project from the team's settings, as the Swift app does: it says what goes
@@ -40,9 +40,11 @@ describe('deleting a project', () => {
 
         await user.click(within(section).getByRole('button', { name: 'Delete Launch' }))
         const dialog = await screen.findByRole('dialog', { name: 'Delete “Launch”' })
+        // Once the server has said it has no ticket either: one confirm, no name.
+        await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Delete project' })).toBeEnabled())
         expect(
             within(dialog).getByText(
-                "This project has no open tickets. Its epics, sprints, milestones and archived tickets are deleted too, and can't be brought back.",
+                "This project has no open tickets. Its epics, sprints, milestones and archived tickets are deleted too, and can't be brought back. Its boards, document folders and saved views, including other people's, are deleted too, and its box comes off every dashboard.",
             ),
         ).toBeInTheDocument()
         expect(within(dialog).queryByRole('textbox')).toBeNull()
@@ -53,7 +55,7 @@ describe('deleting a project', () => {
         await waitFor(() => expect(within(section).queryByText('Launch')).toBeNull())
         expect(sync.projects.find((project) => project.id === PROJECT.id)).toBeUndefined()
         await waitFor(() => expect(within(section).getByRole('status')).toHaveTextContent('Launch is deleted.'))
-        // Its row's button had the focus; with no row left, the section's heading takes it.
+        // With no row left, the section's heading takes the focus.
         await waitFor(() => expect(within(section).getByRole('heading', { name: 'Projects' })).toHaveFocus())
     })
 
@@ -67,10 +69,10 @@ describe('deleting a project', () => {
         const dialog = await screen.findByRole('dialog', { name: 'Delete “Launch”' })
         expect(
             within(dialog).getByText(
-                "2 tickets are deleted for good, with all comments and files. So are the project's epics, sprints, milestones and archived tickets.",
+                /^2 tickets are deleted for good, with all comments and files\. So are the project's epics, sprints, milestones and archived tickets\. /,
             ),
         ).toBeInTheDocument()
-        expect(within(dialog).getByText('Its document is kept, in Core.')).toBeInTheDocument()
+        expect(within(dialog).getByText('Its document is kept, in Core, outside any folder.')).toBeInTheDocument()
         const confirm = within(dialog).getByRole('button', { name: 'Delete project' })
         expect(confirm).toBeDisabled()
 
@@ -108,6 +110,7 @@ describe('deleting a project', () => {
         const { user, section } = await openDelete({ ...listRoutes(), [DELETE]: answer as () => Response })
         await user.click(await within(section).findByRole('button', { name: 'Delete Launch' }))
         const dialog = await screen.findByRole('dialog', { name: 'Delete “Launch”' })
+        await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Delete project' })).toBeEnabled())
         await user.click(within(dialog).getByRole('button', { name: 'Delete project' }))
 
         expect(await within(dialog).findByText(message)).toBeInTheDocument()
@@ -126,5 +129,133 @@ describe('deleting a project', () => {
         await user.click(button)
         expect(screen.queryByRole('dialog')).toBeNull()
         expect(del).not.toHaveBeenCalled()
+    })
+})
+
+// The ticket check (review of LFW-2): the local store holds no archived tickets and can be
+// behind the server, so a project with none here is asked about before the name is skipped.
+const OTHER = { id: 'p-2', team_id: 'team-1', name: 'Atlas', key: 'ATL', board_id: null, columns: [] }
+
+function ticketCheck(answer: (body: Record<string, unknown>) => Response | Promise<Response>, seen: unknown[] = []) {
+    return {
+        'POST /api/v1/tickets/list': async (request: Request) => {
+            const body = (await bodyOf(request)) as Record<string, unknown>
+            // The load lists every ticket; the check asks for one, of this project.
+            if (body.limit !== 1) return page([])
+            seen.push(body)
+            return answer(body)
+        },
+    }
+}
+
+describe('the server is asked when no ticket is here', () => {
+    it('asks for the name when the server has a ticket the store does not', async () => {
+        const seen: unknown[] = []
+        const del = vi.fn(() => new Response(null, { status: 204 }))
+        const { user, section } = await openDelete({
+            ...listRoutes(),
+            ...ticketCheck(() => page([ticket({ id: 't-9' })]), seen),
+            [DELETE]: del,
+        })
+        await user.click(await within(section).findByRole('button', { name: 'Delete Launch' }))
+        const dialog = await screen.findByRole('dialog', { name: 'Delete “Launch”' })
+        expect(await within(dialog).findByLabelText('Type Launch to delete it')).toBeInTheDocument()
+        expect(within(dialog).getByText(/^Its tickets are deleted for good, with all comments and files\./)).toBeInTheDocument()
+        expect(seen).toEqual([{ filter: { field: 'project', op: 'eq', value: PROJECT.id }, limit: 1 }])
+        const confirm = within(dialog).getByRole('button', { name: 'Delete project' })
+        expect(confirm).toBeDisabled()
+        await user.type(within(dialog).getByLabelText('Type Launch to delete it'), 'Launch')
+        await user.click(confirm)
+        await waitFor(() => expect(del).toHaveBeenCalledTimes(1))
+    })
+
+    it('keeps the name field and Delete off while the server is being asked', async () => {
+        const answer = deferred()
+        const { user, section } = await openDelete({ ...listRoutes(), ...ticketCheck(() => answer.promise) })
+        await user.click(await within(section).findByRole('button', { name: 'Delete Launch' }))
+        const dialog = await screen.findByRole('dialog', { name: 'Delete “Launch”' })
+        expect(within(dialog).getByLabelText('Type Launch to delete it')).toBeInTheDocument()
+        expect(within(dialog).getByRole('button', { name: 'Delete project' })).toBeDisabled()
+        answer.resolve(page([]) as Response)
+        await waitFor(() => expect(within(dialog).queryByLabelText('Type Launch to delete it')).toBeNull())
+        expect(within(dialog).getByRole('button', { name: 'Delete project' })).toBeEnabled()
+    })
+
+    it.each([
+        ['the server fails', () => problem(500, 'internal')],
+        ['there is no connection', () => Promise.reject(new TypeError('Failed to fetch'))],
+    ])('asks for the name when %s', async (_, answer) => {
+        const { section, user } = await openDelete({ ...listRoutes(), ...ticketCheck(answer as () => Response) })
+        await user.click(await within(section).findByRole('button', { name: 'Delete Launch' }))
+        const dialog = await screen.findByRole('dialog', { name: 'Delete “Launch”' })
+        // Still there once the answer is in.
+        await new Promise((resolve) => setTimeout(resolve, 50))
+        expect(within(dialog).getByLabelText('Type Launch to delete it')).toBeInTheDocument()
+        expect(within(dialog).getByRole('button', { name: 'Delete project' })).toBeDisabled()
+    })
+})
+
+describe('what the dialog says', () => {
+    it('names the boards, folders and saved views too, and screen readers hear every line', async () => {
+        const { user, section } = await openDelete({ ...listRoutes([], [doc({ id: 'd-1' })]) })
+        await user.click(await within(section).findByRole('button', { name: 'Delete Launch' }))
+        const dialog = await screen.findByRole('dialog', { name: 'Delete “Launch”' })
+        const boards =
+            "Its boards, document folders and saved views, including other people's, are deleted too, and its box comes off every dashboard."
+        await waitFor(() => expect(dialog).toHaveAccessibleDescription(expect.stringContaining(boards)))
+        expect(dialog).toHaveAccessibleDescription(expect.stringContaining('This project has no open tickets.'))
+        expect(dialog).toHaveAccessibleDescription(expect.stringContaining('Its document is kept, in Core, outside any folder.'))
+    })
+
+    it('says how many unsent changes to the project will be lost', async () => {
+        const put = deferred()
+        const { user, section } = await openDelete({
+            ...listRoutes([ticket({ id: 't-1' })]),
+            [`PUT /api/v1/tickets/t-1`]: () => put.promise,
+        })
+        await within(section).findByText('Launch')
+        await updateTicket('t-1', { title: 'Changed here' })
+        await user.click(within(section).getByRole('button', { name: 'Delete Launch' }))
+        const dialog = await screen.findByRole('dialog', { name: 'Delete “Launch”' })
+        expect(within(dialog).getByText('1 unsent change to this project will be lost.')).toBeInTheDocument()
+        expect(dialog).toHaveAccessibleDescription(expect.stringContaining('1 unsent change to this project will be lost.'))
+    })
+
+    it('says nothing about unsent changes when there are none', async () => {
+        const { user, section } = await openDelete({ ...listRoutes() })
+        await user.click(await within(section).findByRole('button', { name: 'Delete Launch' }))
+        const dialog = await screen.findByRole('dialog', { name: 'Delete “Launch”' })
+        expect(within(dialog).queryByText(/unsent/)).toBeNull()
+    })
+})
+
+describe('focus after a delete', () => {
+    const ZEPHYR = { id: 'p-3', team_id: 'team-1', name: 'Zephyr', key: 'ZEP', board_id: null, columns: [] }
+    const three = (del: () => Response) => ({
+        ...listRoutes(),
+        'POST /api/v1/projects/list': () => page([PROJECT, OTHER, ZEPHYR]),
+        [DELETE]: del,
+        [`DELETE /api/v1/projects/${ZEPHYR.id}`]: del,
+    })
+
+    it('goes to the row that took its place', async () => {
+        const { user, section } = await openDelete(three(() => new Response(null, { status: 204 })))
+        // Sorted by name: Atlas, Launch, Zephyr. Deleting Launch puts Zephyr in its place.
+        await user.click(await within(section).findByRole('button', { name: 'Delete Launch' }))
+        const confirm = within(await screen.findByRole('dialog', { name: 'Delete “Launch”' })).getByRole('button', { name: 'Delete project' })
+        await waitFor(() => expect(confirm).toBeEnabled())
+        await user.click(confirm)
+        await waitFor(() => expect(within(section).queryByText('Launch')).toBeNull())
+        await waitFor(() => expect(within(section).getByRole('button', { name: 'Edit Zephyr' })).toHaveFocus())
+    })
+
+    it('goes to the row before when the last row goes', async () => {
+        const { user, section } = await openDelete(three(() => new Response(null, { status: 204 })))
+        await user.click(await within(section).findByRole('button', { name: 'Delete Zephyr' }))
+        const confirm = within(await screen.findByRole('dialog', { name: 'Delete “Zephyr”' })).getByRole('button', { name: 'Delete project' })
+        await waitFor(() => expect(confirm).toBeEnabled())
+        await user.click(confirm)
+        await waitFor(() => expect(within(section).queryByText('Zephyr')).toBeNull())
+        await waitFor(() => expect(within(section).getByRole('button', { name: 'Edit Launch' })).toHaveFocus())
     })
 })

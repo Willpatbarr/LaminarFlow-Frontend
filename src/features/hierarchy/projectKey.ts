@@ -14,7 +14,9 @@ import { classify } from '@/api/errors'
 // workspace. Empty is not a problem: the server chooses for a new project, and one that has
 // letters keeps them.
 
-export const KEY_HINT_NEW = '3 to 5 letters, different for every project. Leave them empty to use the ones shown.'
+// The suggestion is a hint: the server checks the whole workspace, which can hold projects
+// this account cannot see, so it may pick other letters.
+export const KEY_HINT_NEW = '3 to 5 letters, different for every project. Leave them empty and the server picks, usually the ones shown.'
 export const KEY_HINT_EDIT =
     "3 to 5 letters, different for every project. Changing them renames this project's tickets; the numbers stay."
 export const KEY_TAKEN = 'Another project in this workspace already uses those letters. Choose different ones.'
