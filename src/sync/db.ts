@@ -220,6 +220,9 @@ export type SyncDb = {
      *  the moment it is left idle, so awaiting anything else (a fetch, a
      *  timer) ends it early. */
     write<T>(fn: (tx: SyncTx) => Promise<T>): Promise<T>
+    /** The id of every row in both tables of these entities: keys only, in one
+     *  read-only transaction, so other writers are not held up. */
+    ids(entities: readonly EntityName[]): Promise<Set<string>>
     getMeta<T>(key: string): Promise<T | undefined>
     setMeta(key: string, value: unknown): Promise<void>
     /** Empties every table, meta included. The database itself stays open. */
@@ -479,6 +482,14 @@ export async function openSyncDb(
                 await tx.done.catch(() => {})
                 throw error
             }
+        },
+
+        async ids(entities) {
+            const names = [...new Set(entities.flatMap((name) => [ENTITY_STORES[name].rows, ENTITY_STORES[name].server]))]
+            const tx = db.transaction(names, 'readonly')
+            const keys = await Promise.all(names.map((name) => tx.objectStore(name).getAllKeys()))
+            await tx.done
+            return new Set(keys.flat().map(String))
         },
 
         async getMeta<T>(key: string) {

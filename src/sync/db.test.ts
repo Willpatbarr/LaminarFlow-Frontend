@@ -246,3 +246,18 @@ describe('the upgrade from version 1 (LAM-76, LAM-125)', () => {
         db.close()
     })
 })
+
+describe('ids', () => {
+    it('lists the ids in both tables of the entities asked for, and nothing else', async () => {
+        const db = await freshDb()
+        await db.write(async (tx) => {
+            await tx.labels.put({ id: 'l-1', team_id: 'team-1', name: 'bug', color: '#f00', version: 1 } as never)
+            await tx.entity('label').server.put({ id: 'l-2', team_id: 'team-1', name: 'ui', color: '#0f0', version: 1 } as never)
+            await tx.tickets.put(ticket({ id: 't-1' }))
+        })
+        expect([...(await db.ids(['label']))].sort()).toEqual(['l-1', 'l-2'])
+        expect([...(await db.ids(['label', 'ticket']))].sort()).toEqual(['l-1', 'l-2', 't-1'])
+        db.close()
+    })
+})
+

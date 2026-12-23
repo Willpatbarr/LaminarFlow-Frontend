@@ -1079,14 +1079,7 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
     // of the same database can store a row the server made after the list was read
     // (LFW-122): missing from the list, that row is new, not deleted.
     function heldIds(entities: readonly EntityName[]): Promise<Set<string>> {
-        return db.write(async (tx) => {
-            const ids = new Set<string>()
-            for (const entity of entities) {
-                const { rows, server } = tables(tx, entity)
-                for (const row of [...(await server.all()), ...(await rows.all())]) ids.add(row.id)
-            }
-            return ids
-        })
+        return db.ids(entities)
     }
 
     // The server's complete list of one entity. `heldBefore`: what the database held
