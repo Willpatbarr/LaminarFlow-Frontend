@@ -114,6 +114,8 @@ export function Modal(props: ModalProps) {
             <Portal>
                 <div
                     class="modal__backdrop"
+                    // While "Discard this …?" is open it is the one modal dialog (LKIT-53).
+                    inert={asking() && props.discard ? true : undefined}
                     onKeyDown={onKeyDown}
                     onMouseDown={(event) => {
                         // A click that does nothing must not take the focus either:

@@ -163,6 +163,22 @@ describe('Modal with words to lose', () => {
         expect(screen.getByLabelText('Title')).toHaveFocus()
     })
 
+    it('makes the form inert while the question is open: one modal dialog at a time', async () => {
+        const user = userEvent.setup()
+        render(() => <Form />)
+        const dialog = screen.getByRole('dialog', { name: 'New ticket' })
+        await user.type(screen.getByLabelText('Title'), 'Half a ticket')
+        await user.keyboard('{Escape}')
+
+        const question = screen.getByRole('dialog', { name: 'Discard this ticket?' })
+        expect(dialog.closest('[inert]')).not.toBeNull()
+        expect(question.closest('[inert]')).toBeNull()
+        await user.click(within(question).getByRole('button', { name: 'Keep editing' }))
+
+        await waitFor(() => expect(dialog.closest('[inert]')).toBeNull())
+        expect(screen.getByLabelText('Title')).toHaveFocus()
+    })
+
     it('asks before Cancel closes it, and Discard closes both', async () => {
         const user = userEvent.setup()
         render(() => <Form />)
