@@ -29,6 +29,8 @@ type InputProps = {
     readOnly?: boolean
     /** Marks the control invalid and renders the message under it. */
     error?: string
+    /** A rule shown under the field from the start; an error takes its place. */
+    hint?: string
     /** A limit on the text, counted by the caller. Nothing is cut off: the
      *  count shows within a tenth of the limit, and over it the control is
      *  marked invalid (say why with `error`). */
@@ -71,7 +73,7 @@ export function Input(props: InputProps) {
                     {(icon) => <Icon name={icon()} size={16} class="input__icon" />}
                 </Show>
             </div>
-            <FieldFoot errorId={errorId} countId={countId} error={props.error} count={props.count} />
+            <FieldFoot errorId={errorId} countId={countId} error={props.error} count={props.count} hint={props.hint} />
         </div>
     )
 }

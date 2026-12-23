@@ -27,15 +27,27 @@ type FieldFootProps = {
     countId: string
     error?: string
     count?: Count
+    /** A rule worth knowing before typing ("At least 10 characters."): shown
+     *  until there is an error, which takes its place. */
+    hint?: string
 }
 
-// What goes under a field: its error on the left, its count on the right. Not
-// rendered at all when there is neither, so the field keeps its usual size.
+// What goes under a field: its error (or hint) on the left, its count on the
+// right. Not rendered at all when there is none, so the field keeps its usual size.
 export function FieldFoot(props: FieldFootProps) {
     return (
-        <Show when={props.error || showsCount(props.count)}>
+        <Show when={props.error || props.hint || showsCount(props.count)}>
             <div class="input__foot">
-                <Show when={props.error}>
+                <Show
+                    when={props.error}
+                    fallback={
+                        <Show when={props.hint}>
+                            <span id={`${props.errorId}-hint`} class="input__hint t-meta">
+                                {props.hint}
+                            </span>
+                        </Show>
+                    }
+                >
                     <span id={props.errorId} class="input__error t-meta">
                         {props.error}
                     </span>

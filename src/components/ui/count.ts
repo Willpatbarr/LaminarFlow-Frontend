@@ -15,12 +15,14 @@ export function isOver(count: Count | undefined): boolean {
     return count !== undefined && count.used > count.max
 }
 
-/** The ids a field's description should list: its error, then its count. */
+/** The ids a field's description should list: its error (or, without one, its
+ *  hint), then its count. The hint's id is the error's with `-hint` after it. */
 export function describedBy(
-    props: { error?: string; count?: Count },
+    props: { error?: string; count?: Count; hint?: string },
     errorId: string,
     countId: string,
 ): string | undefined {
-    const ids = [props.error ? errorId : null, showsCount(props.count) ? countId : null]
+    const first = props.error ? errorId : props.hint ? `${errorId}-hint` : null
+    const ids = [first, showsCount(props.count) ? countId : null]
     return ids.filter(Boolean).join(' ') || undefined
 }
