@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { refresh } from '@/features/auth'
 import { createAppRouter } from '@/router'
 import { connectSyncToSession, stopSync, sync, wipeLocalData } from '@/sync'
-import { BOARD, deferred, listRoutes, ME, page, ticket } from '@/sync/testing/harness'
+import { BOARD, deferred, listRoutes, ME, page, TEAM, ticket } from '@/sync/testing/harness'
 import { bodyOf, ok, problem, stubFetch } from '@/testing/fetch'
 import { ALL_PERMISSIONS } from '@/testing/permissions'
 
@@ -455,6 +455,16 @@ describe('the Views page (LAM-165)', () => {
 })
 
 describe('the Views page', () => {
+    it('says which team’s view a Delete button deletes (LFW-112)', async () => {
+        await open('/views?team=all', [
+            view({ id: 'sv-a', name: 'All tickets', owner_account_id: null }),
+            view({ id: 'sv-b', name: 'All tickets', owner_account_id: null, team_id: 'team-2' }),
+        ], { 'POST /api/v1/teams/list': () => page([TEAM, { ...TEAM, id: 'team-2', name: 'Garden', statuses: [] }]) })
+
+        expect(await screen.findByRole('button', { name: 'Delete All tickets (Core)' })).toBeInTheDocument()
+        expect(screen.getByRole('button', { name: 'Delete All tickets (Garden)' })).toBeInTheDocument()
+    })
+
     it('lists the views and deletes one after asking', async () => {
         let deleted = false
         await open('/views', [MINE, TEAMS], {
@@ -465,13 +475,13 @@ describe('the Views page', () => {
         })
         const user = userEvent.setup()
 
-        await user.click(await screen.findByRole('button', { name: 'Delete My todo' }))
+        await user.click(await screen.findByRole('button', { name: 'Delete My todo (Core)' }))
         // Someone else's shared view can be opened but not deleted.
-        expect(screen.queryByRole('button', { name: 'Delete Team todo' })).not.toBeInTheDocument()
+        expect(screen.queryByRole('button', { name: /^Delete Team todo/ })).not.toBeInTheDocument()
 
         await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete view' }))
 
         await vi.waitFor(() => expect(deleted).toBe(true))
-        await vi.waitFor(() => expect(screen.queryByRole('button', { name: 'Delete My todo' })).not.toBeInTheDocument())
+        await vi.waitFor(() => expect(screen.queryByRole('button', { name: 'Delete My todo (Core)' })).not.toBeInTheDocument())
     })
 })

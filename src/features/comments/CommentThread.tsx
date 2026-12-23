@@ -6,7 +6,8 @@ import { Modal } from '@/components/ui/Modal'
 import { imageUploader } from '@/features/attachments/upload'
 import { loadMembers, memberName } from '@/features/members/members'
 import { ShortcutHint, useScope } from '@/features/shortcuts'
-import { RelativeTime } from '@/features/tickets/components/RelativeTime'
+import { createNow, RelativeTime } from '@/features/tickets/components/RelativeTime'
+import { relativeTime } from '@/features/tickets/relativeTime'
 import {
     commentHead,
     commentsFor,
@@ -119,8 +120,8 @@ export function CommentThread(props: CommentThreadProps) {
             <Show when={comments().length > 0} fallback={<p class="comments__none t-body">No comments yet.</p>}>
                 <ol class="comments__list">
                     <For each={comments()} keyed={(comment) => comment.id}>
-                        {(comment) => (
-                            <CommentItem comment={comment()} parent={props.parent} mine={comment().author_id === props.accountId && props.accountId !== ''} disabled={props.disabled} />
+                        {(comment, index) => (
+                            <CommentItem comment={comment()} number={index() + 1} parent={props.parent} mine={comment().author_id === props.accountId && props.accountId !== ''} disabled={props.disabled} />
                         )}
                     </For>
                 </ol>
@@ -169,6 +170,8 @@ export function CommentThread(props: CommentThreadProps) {
 
 type CommentItemProps = {
     comment: Comment
+    /** Its place in the thread, from 1. */
+    number: number
     mine: boolean
     disabled?: boolean
     parent: Parent
@@ -195,6 +198,9 @@ function CommentItem(props: CommentItemProps) {
     const person = () => (props.mine ? 'You' : props.comment.author_id === null ? 'Deleted account' : (memberName(props.comment.author_id) ?? 'Someone else'))
     // "You (via token CI agent)" for a comment an agent posted with a token (LFW-109).
     const author = () => withToken(person(), props.comment.via_token)
+    // Which comment a button acts on. The number tells apart two by one person at one time (LFW-112).
+    const now = createNow()
+    const which = () => `comment ${props.number} by ${author()}, ${relativeTime(props.comment.created_at, now())}`
     // A body edit only (LAM-132): a review status change moves updated_at, not edited_at.
     const edited = () => !!props.comment.edited_at
 
@@ -227,14 +233,14 @@ function CommentItem(props: CommentItemProps) {
                 <Show when={waiting()}>{(note) => <span class="comments__meta">{note()}</span>}</Show>
                 <Show when={props.mine && !editing()}>
                     <span class="comments__actions">
-                        <Button variant="ghost" size="sm" disabled={props.disabled} aria-label="Edit comment" onClick={startEdit}>
+                        <Button variant="ghost" size="sm" disabled={props.disabled} aria-label={`Edit ${which()}`} onClick={startEdit}>
                             Edit
                         </Button>
                         <Button
                             variant="ghost"
                             size="sm"
                             disabled={props.disabled}
-                            aria-label="Delete comment"
+                            aria-label={`Delete ${which()}`}
                             onClick={() => setConfirming(true)}
                         >
                             Delete

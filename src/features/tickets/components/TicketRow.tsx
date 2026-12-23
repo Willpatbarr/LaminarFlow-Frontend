@@ -16,6 +16,7 @@ import {
     retry,
     sync,
     ticketHead,
+    ticketIdentifier,
     ticketSyncState,
     updateTicket,
     type Status,
@@ -135,6 +136,8 @@ function LoadedTicketRow(props: LoadedRow) {
 
     const id = () => props.ticket.id
     const name = () => props.ticket.title || 'Untitled'
+    // The buttons say the id too: two tickets may have one title (LFW-112).
+    const which = () => [ticketIdentifier(props.ticket), name()].filter(Boolean).join(' ')
     // The link is named by the title alone; the other cells describe it.
     const cellId = (part: string) => `ticket-row-${props.ticket.id}-${part}`
     const describedBy = () => ['id', ...cells()].map(cellId).join(' ')
@@ -245,7 +248,7 @@ function LoadedTicketRow(props: LoadedRow) {
                     actions={
                         <>
                             <IconButton
-                                label={`Edit ${name()}`}
+                                label={`Edit ${which()}`}
                                 tooltip={'Edit title and status'}
                                 disabled={locked()}
                                 disabledReason={denial('ticket:write', 'edit tickets')}
@@ -257,7 +260,7 @@ function LoadedTicketRow(props: LoadedRow) {
                                 <Icon name="edit" size={16} />
                             </IconButton>
                             <IconButton
-                                label={`Archive ${name()}`}
+                                label={`Archive ${which()}`}
                                 tooltip={'Archive ticket'}
                                 disabled={locked()}
                                 disabledReason={denial('ticket:write', 'archive tickets')}

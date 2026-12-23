@@ -104,7 +104,7 @@ export function ViewsPage() {
                                             <Button
                                                 variant="ghost"
                                                 size="sm"
-                                                aria-label={`Delete ${view().name}`}
+                                                aria-label={`Delete ${view().name}${teamName(view().team_id) ? ` (${teamName(view().team_id)})` : ''}`}
                                                 onClick={() => setDeleting(view())}
                                             >
                                                 Delete

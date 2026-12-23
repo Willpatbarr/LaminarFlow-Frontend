@@ -159,7 +159,7 @@ test('the list header, filter panel, sort menu and row actions are tidy', async 
     await expect(page.getByRole('button', { name: /, 1 ticket$/ }).first()).toBeVisible()
 
     // Row buttons: always there, named, reachable by Tab.
-    const archive = page.getByRole('button', { name: 'Archive Pay by card' })
+    const archive = page.getByRole('button', { name: /^Archive \S+ Pay by card$/ })
     await expect(archive).toBeVisible()
     await archive.focus()
     await expect(archive).toBeFocused()
