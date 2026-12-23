@@ -618,6 +618,27 @@ describe('the ticket page', () => {
         return { routes, puts }
     }
 
+    it('has the title as its one h1, which follows a rename (LFW-119)', async () => {
+        const { routes } = editable()
+        await open('/tickets/t-1', routes)
+        const user = userEvent.setup()
+        const title = await screen.findByRole('textbox', { name: 'Title' })
+        const headings = () => screen.getAllByRole('heading', { level: 1 }).map((h) => h.textContent)
+        expect(headings()).toEqual(['Write the outbox'])
+
+        await user.clear(title)
+        await user.type(title, 'Write the inbox')
+        await user.tab()
+        await vi.waitFor(() => expect(headings()).toEqual(['Write the inbox']))
+    })
+
+    it('leaves the h1 to the list when shown in the side panel (LFW-119)', async () => {
+        const { routes } = editable()
+        await open('/tickets?ticket=t-1', routes)
+        await screen.findByRole('textbox', { name: 'Title' })
+        expect(screen.getAllByRole('heading', { level: 1 }).map((h) => h.textContent)).toEqual(['Tickets'])
+    })
+
     it('saves the title when focus leaves it, as a full replace with If-Match', async () => {
         const { routes, puts } = editable()
         await open('/tickets/t-1', routes)

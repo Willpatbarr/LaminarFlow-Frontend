@@ -50,6 +50,16 @@ describe('the document page', () => {
         expect(within(text).getAllByRole('listitem')).toHaveLength(2)
     })
 
+    it.each([
+        ['a normal document', 'Notes', 'Notes', {}],
+        ['an aspect document', 'Notes', 'Notes', { type: 'aspect', aspect_type_id: 'at-1' } as const],
+        ['a document with no title', '', 'Untitled', {}],
+    ])('has the title as its one h1: %s (LFW-119)', async (_, title, heading, overrides) => {
+        await openDocument({ content: 'Hello' }, { title, ...overrides })
+        await screen.findByRole('textbox', { name: 'Document title' })
+        expect(screen.getAllByRole('heading', { level: 1 }).map((h) => h.textContent)).toEqual([heading])
+    })
+
     it('has no Title/Text form boxes: named controls, and the actions in a labelled panel (LAM-150)', async () => {
         await openDocument({ content: 'Hello' })
         const title = await screen.findByRole('textbox', { name: 'Document title' })
