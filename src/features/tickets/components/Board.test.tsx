@@ -298,6 +298,14 @@ describe('tickets no column shows (LAM-202)', () => {
         expect(screen.getByRole('button', { name: 'Map now' })).toBeInTheDocument()
     })
 
+    it('names at most five tickets with no status, then says how many more (LFW-126)', async () => {
+        const none = Array.from({ length: 7 }, (_, i) => ticket({ id: `t-none-${i}`, title: `T${i + 1}`, number: i + 1, status_id: null }))
+        await openApp('/boards/b-1', listRoutes(none, [], [BOARD]))
+        const banner = (await screen.findByText(/7 tickets are not on this board/)).closest<HTMLElement>('.banner')!
+        expect(within(banner).getAllByRole('link')).toHaveLength(5)
+        expect(banner).toHaveTextContent(/\S+-5 T5, and 2 more\.$/)
+    })
+
     it('the column menu says which statuses the column shows', async () => {
         const user = userEvent.setup()
         await open()
