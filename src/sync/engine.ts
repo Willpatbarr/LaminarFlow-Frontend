@@ -1214,13 +1214,18 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
 
     // The part of a hydration that is about saved views, run by the same worker
     // for the same reason (ONE WORKER above). Nothing is written, and no
-    // listener told, when the list is what this device already holds.
+    // listener told, when the list is what this device already holds. Like a
+    // hydration it sends while its list is on the wire (LFW-124): every 15 s, a
+    // change must not wait for a list per team.
     async function runSavedViews() {
         savedViewsWanted = false
         if (paused || !connectivity.isOnline()) return
+        landed.clear()
         try {
             const heldBefore = await heldIds(['saved_view'])
-            const list = await Promise.race([savedViewEntity.remote.list(deps.api), halted])
+            const listing = Promise.race([savedViewEntity.remote.list(deps.api), halted])
+            await sendUntil(listing)
+            const list = await listing
             if (!list || !isRunning()) return
             const changed = await db.write(async (tx) => {
                 const held = new Map((await tx.entity('saved_view').server.all()).map((view) => [view.id, view]))
@@ -1239,6 +1244,8 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
             if (error.kind !== 'unauthorized') return
             paused = true
             notify()
+        } finally {
+            landed.clear()
         }
     }
 

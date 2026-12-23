@@ -4,7 +4,7 @@ import { bodyOf, ok, problem, stubFetch } from '@/testing/fetch'
 
 import type { SyncChange } from './engine'
 import { webSendLock } from './sendLock'
-import { deferred, docBody, fakeLocks, listRoutes, manualConnectivity, manualTimer, ME, page, startEngine, ticket } from './testing/harness'
+import { deferred, docBody, fakeLocks, listRoutes, manualConnectivity, manualTimer, ME, page, startEngine, TEAM, ticket } from './testing/harness'
 import type { Ticket } from './types'
 
 afterEach(() => {
@@ -3033,5 +3033,53 @@ describe('while the lists are on the wire (LFW-95)', () => {
 
         expect(engine.status().hydration).toBe('done')
         expect(most).toEqual(Object.fromEntries(names.map((name) => [name, 5])))
+    })
+})
+
+// LFW-124. The saved views are listed again every 15 s (LFW-71): one list per team.
+describe('the saved-view poll', () => {
+    function heldViews() {
+        const waiting: (() => void)[] = []
+        let hold = false
+        const puts: string[] = []
+        stubFetch({
+            ...listRoutes([ticket({ version: 1 })]),
+            'POST /api/v1/teams/list': () => page([TEAM, { ...TEAM, id: 'team-2', name: 'Design' }]),
+            'POST /api/v1/saved-views/list': () => {
+                if (!hold) return page([])
+                return new Promise<Response>((resolve) => waiting.push(() => resolve(page([]))))
+            },
+            'PUT /api/v1/tickets/t-1': async (request) => {
+                const body = (await bodyOf(request)) as Record<string, unknown>
+                puts.push(body.title as string)
+                return ok(ticket({ ...(body as Partial<Ticket>), version: 2, updated_by: ME }))
+            },
+        })
+        return { waiting, puts, holdNext: () => (hold = true), release: () => waiting.splice(0).forEach((go) => go()) }
+    }
+
+    it('does not hold up a change made while it is on the wire (LFW-124)', async () => {
+        const server = heldViews()
+        const { engine, db } = await startEngine()
+        server.holdNext()
+        engine.refreshSavedViews()
+        await vi.waitFor(() => expect(server.waiting.length).toBeGreaterThan(0))
+
+        await engine.updateTicket('t-1', { title: 'Sent at once' })
+        await vi.waitFor(() => expect(server.puts).toEqual(['Sent at once']))
+        expect(server.waiting.length).toBeGreaterThan(0)
+        server.release()
+        await engine.idle()
+        expect((await local(db)).outbox).toEqual([])
+    })
+
+    it('asks for the teams\' views at the same time, not one after another (LFW-124)', async () => {
+        const server = heldViews()
+        const { engine } = await startEngine()
+        server.holdNext()
+        engine.refreshSavedViews()
+        await vi.waitFor(() => expect(server.waiting).toHaveLength(2))
+        server.release()
+        await engine.idle()
     })
 })
