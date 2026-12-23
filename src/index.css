@@ -133,6 +133,8 @@
 .t-screen-title {
   font: 600 23px/29px var(--sans);
   letter-spacing: -0.02em;
+  /* Often a name someone typed: a word longer than the line breaks (LFW-99). */
+  overflow-wrap: anywhere;
 }
 .t-section {
   font: 600 16px/22px var(--sans);
