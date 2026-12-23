@@ -381,6 +381,30 @@ function watchSavedViews(engine: SyncEngine, timer: Timer, visibility: Visibilit
     }
 }
 
+// Another tab's news, read in: one database read at a time, and at most one more
+// after it, however many messages arrive meanwhile (LFW-125). Typing in a document
+// there sends one about twice a second; a read per message would read every ticket
+// and document that often. An id swap is applied at once: the row keeps its place.
+function fromOtherTabs(running: Running): (change: SyncChange) => void {
+    let busy = false
+    let again = false
+    const read = (change: SyncChange) => {
+        busy = true
+        const done = () => {
+            busy = false
+            if (!again || current !== running) return
+            again = false
+            read({})
+        }
+        refresh(running, change).then(done, done)
+    }
+    return (change) => {
+        if (!busy) read(change)
+        else if (change.swap) void refresh(running, change)
+        else again = true
+    }
+}
+
 // The account's other tabs in this browser, which share its database but not this
 // mirror of it. Each tells the others when it has written, so an edit queued in one is
 // on screen in the rest before the next is made on top of it (LFW-86). Needs no network.
@@ -488,7 +512,10 @@ export function startSync(accountId: string, options: StartOptions = {}): Promis
             draft.aliases = aliases
         })
         // Not `engine.subscribe`'s listener: hearing of a write is not one to pass on.
-        if (tabs) tabs.onmessage = (event: MessageEvent<SyncChange>) => void refresh(started, event.data)
+        if (tabs) {
+            const heard = fromOtherTabs(started)
+            tabs.onmessage = (event: MessageEvent<SyncChange>) => heard(event.data)
+        }
         // What is already on disk is shown before the server is asked.
         await refresh(started, {})
         engine.start()
