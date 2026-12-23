@@ -33,6 +33,7 @@ import { MadeAspectToast } from '@/features/documents/components/MadeAspectToast
 import { ReviewRequestedToast } from '@/features/review/ReviewRequestedToast'
 import { ArchiveUndoToast } from '@/features/tickets/components/ArchiveUndoToast'
 import { CreatedTicketToast } from '@/features/tickets/components/CreatedTicketToast'
+import { DeletedStatusToast } from '@/features/tickets/components/DeletedStatusToast'
 import { LogoutConfirm } from '@/features/syncstatus/components/LogoutConfirm'
 import { PendingChanges } from '@/features/syncstatus/components/PendingChanges'
 import { SyncTroubleToast } from '@/features/syncstatus/components/SyncTroubleToast'
@@ -402,6 +403,7 @@ export function AppLayout(props: RouteSectionProps) {
                         <SyncTroubleToast />
                         <ArchiveUndoToast />
                         <ArchivedDocumentToast />
+                        <DeletedStatusToast />
                         <CreatedTicketToast />
                         <ReviewRequestedToast />
                         <MadeAspectToast />

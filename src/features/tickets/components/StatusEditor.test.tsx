@@ -3,11 +3,13 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { connectSyncToSession, wipeLocalData } from '@/sync'
+import { FakeWebSocket } from '@/sync/testing/fakeSocket'
 import { BOARD, listRoutes, page, TEAM, ticket } from '@/sync/testing/harness'
 import { openApp, ME_BODY } from '@/testing/app'
 import { bodyOf, ok } from '@/testing/fetch'
 import { ALL_PERMISSIONS } from '@/testing/permissions'
 
+import { columnsShowing, deletedToast, restoredColumns } from './DeletedStatusToast'
 import { defaultMoveTarget, reorderedIds } from './StatusEditor'
 
 // The editor on its team-settings page, against the real store and engine with
@@ -27,6 +29,16 @@ afterEach(async () => {
 const SETTINGS = `/teams/${TEAM.id}/settings`
 const BASE = `/api/v1/teams/${TEAM.id}/statuses`
 
+// The change feed's word that a board's columns changed; it carries the whole board.
+const boardFrame = (board: typeof BOARD) => ({
+    type: 'board.column.updated',
+    actor_id: 'acc-other',
+    at: '2026-01-01T00:00:01Z',
+    project_id: board.project_id,
+    board_id: board.id,
+    board,
+})
+
 const rows = () => within(screen.getByRole('list', { name: 'Status order' })).getAllByRole('listitem')
 const nameOf = (row: HTMLElement) => (within(row).getByRole('textbox') as HTMLInputElement).value
 
@@ -35,6 +47,33 @@ describe('reorderedIds', () => {
         expect(reorderedIds(['a', 'b', 'c'], 'c', 0)).toEqual(['c', 'a', 'b'])
         expect(reorderedIds(['a', 'b', 'c'], 'a', 2)).toEqual(['b', 'c', 'a'])
         expect(reorderedIds(['a', 'b', 'c'], 'b', 9)).toEqual(['a', 'c', 'b'])
+    })
+})
+
+describe('Undo of a status delete (LKIT-34)', () => {
+    const col = (id: string, status_ids: string[]) => ({ id, name: id, position: 1, is_visible: true, status_ids })
+
+    it('finds the columns that showed the status, board by board', () => {
+        const boards = [
+            { id: 'b-1', project_id: 'p-1', name: 'Core', group_by: 'status', version: 1, columns: [col('c-todo', ['s-todo']), col('c-doing', ['s-doing', 's-review'])] },
+            { id: 'b-2', project_id: 'p-2', name: 'Web', group_by: 'status', version: 1, columns: [] },
+        ]
+        expect(columnsShowing('s-review', boards)).toEqual(new Map([['b-1', new Set(['c-doing'])]]))
+    })
+
+    it('takes the new status out of where the server put it and back into its old column', () => {
+        const now = [col('c-todo', ['s-todo', 's-new']), col('c-doing', ['s-doing', 's-old']), col('c-added', ['s-new'])]
+        expect(restoredColumns(now, 's-new', 's-old', new Set(['c-doing']), new Set(['c-todo', 'c-doing']))).toEqual({
+            columns: [col('c-todo', ['s-todo']), col('c-doing', ['s-doing', 's-new'])],
+            drop: ['c-added'],
+        })
+    })
+
+    it('says where archived tickets went', () => {
+        expect(deletedToast('Review', 'In Progress')).toEqual({
+            title: 'Deleted status “Review”',
+            detail: 'Archived tickets in it, if any, moved to In Progress.',
+        })
     })
 })
 
@@ -294,20 +333,71 @@ describe('delete', () => {
         expect(dialog).toHaveTextContent('the “Done” column')
     })
 
-    // LFW-111: a status cannot be brought back, so even an unused one is asked about.
-    it('asks before deleting a status no open ticket uses, and Cancel keeps it', async () => {
+    // LKIT-34: a status no open ticket uses goes at once, and Undo is the way back.
+    it('deletes a status no open ticket uses at once, and Undo makes it again in its board column', async () => {
         const user = userEvent.setup()
-        await openApp(SETTINGS, listRoutes([]))
+        let deleteQuery = ''
+        let made: unknown
+        const columnCalls: string[] = []
+        const afterDelete = { ...BOARD, columns: BOARD.columns.map((column) => (column.id === 'c-done' ? { ...column, status_ids: [] } : column)) }
+        // LAM-202: no other column holds a done status, so the server makes one for it.
+        const added = { id: 'c-added', board_id: 'b-1', name: 'Done', position: 4, is_visible: true, status_ids: ['s-done-2'] }
+        const afterCreate = { ...afterDelete, columns: [...afterDelete.columns, added] }
+        await openApp(SETTINGS, {
+            ...listRoutes([], [], [BOARD]),
+            [`DELETE ${BASE}/s-done`]: (request) => {
+                deleteQuery = new URL(request.url).search
+                return new Response(null, { status: 204 })
+            },
+            [`POST ${BASE}`]: async (request) => {
+                made = await bodyOf(request)
+                return ok({ ...TEAM.statuses[2], id: 's-done-2' }, 201)
+            },
+            'DELETE /api/v1/boards/b-1/columns/c-added': () => {
+                columnCalls.push('delete c-added')
+                return new Response(null, { status: 204 })
+            },
+            'PUT /api/v1/boards/b-1/columns/c-done/statuses': async (request) => {
+                columnCalls.push(`c-done ${JSON.stringify(await bodyOf(request))}`)
+                return ok(BOARD)
+            },
+            'GET /api/v1/boards/b-1': () => ok(BOARD),
+        })
+        await screen.findByLabelText('Name of Done')
+        await waitFor(() => expect(FakeWebSocket.instances.length).toBeGreaterThan(0))
+        FakeWebSocket.last.hello()
+
+        await user.click(screen.getByRole('button', { name: 'Delete Done' }))
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+        expect(await screen.findByText('Deleted status “Done”')).toBeInTheDocument()
+        expect(screen.getByText('Archived tickets in it, if any, moved to To Do.')).toBeInTheDocument()
+        await waitFor(() => expect(rows().map(nameOf)).toEqual(['To Do', 'In Progress']))
+        await waitFor(() => expect(deleteQuery).toBe('?move_to=s-todo'))
+        FakeWebSocket.last.receive(boardFrame(afterDelete))
+
+        await user.click(screen.getByRole('button', { name: 'Undo' }))
+        expect(screen.queryByText('Deleted status “Done”')).not.toBeInTheDocument()
+        await waitFor(() => expect(made).toEqual({ name: 'Done', color: TEAM.statuses[2].color, category: 'done', position: 3 }))
+        await waitFor(() => expect(rows().map(nameOf)).toEqual(['To Do', 'In Progress', 'Done']))
+        FakeWebSocket.last.receive(boardFrame(afterCreate))
+
+        // Back in the column that showed it, and the column made for it is gone.
+        await waitFor(() => expect(columnCalls).toEqual(['delete c-added', 'c-done {"status_ids":["s-done-2"]}']))
+    })
+
+    it('still asks before deleting a status open tickets use', async () => {
+        const user = userEvent.setup()
+        await openApp(SETTINGS, listRoutes([ticket({ id: 't-1', status_id: 's-done' })]))
         await screen.findByLabelText('Name of Done')
 
         await user.click(screen.getByRole('button', { name: 'Delete Done' }))
         const dialog = await screen.findByRole('dialog', { name: /Delete .Done./ })
-        expect(dialog).toHaveTextContent('No open ticket uses this status')
         await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
 
         await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
         expect(rows().map(nameOf)).toEqual(['To Do', 'In Progress', 'Done'])
         expect(screen.getByRole('button', { name: 'Delete Done' })).toHaveFocus()
+        expect(screen.queryByText(/Deleted status/)).not.toBeInTheDocument()
     })
 
     it('says what was deleted and moves the focus to the row beside it, each time (LFW-111)', async () => {
@@ -326,20 +416,20 @@ describe('delete', () => {
         const region = within(screen.getByRole('region', { name: 'Statuses' })).getByRole('status')
         expect(region).toBeEmptyDOMElement()
 
-        // The last row: the one before it. The first row: the one after it.
-        for (const [name, target] of [['Done', 'In Progress'], ['To Do', 'In Progress']] as const) {
+        // The last row: the one before it. The first row: the one after it. Neither is in
+        // use, so neither asks (LKIT-34).
+        for (const name of ['Done', 'To Do'] as const) {
             screen.getByRole('button', { name: `Delete ${name}` }).focus()
             await user.keyboard('{Enter}')
-            const dialog = await screen.findByRole('dialog', { name: new RegExp(`Delete .${name}.`) })
-            await user.selectOptions(within(dialog).getByLabelText('Move tickets to'), target)
-            await user.click(within(dialog).getByRole('button', { name: 'Delete status' }))
+            expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 
             await waitFor(() => expect(region).toHaveTextContent(`Deleted ${name}.`))
             await waitFor(() => expect(screen.queryByLabelText(`Name of ${name}`)).not.toBeInTheDocument())
             expect(screen.getByRole('button', { name: 'Delete In Progress' })).toHaveFocus()
         }
         expect(rows().map(nameOf)).toEqual(['In Progress'])
-        await waitFor(() => expect(queries).toEqual(['?move_to=s-doing', '?move_to=s-doing']))
+        // Archived tickets go to the first status of the same category, else the first.
+        await waitFor(() => expect(queries).toEqual(['?move_to=s-todo', '?move_to=s-doing']))
     })
 
     it('moves the focus to the new status field when the last status goes (LFW-111)', async () => {
@@ -394,7 +484,7 @@ describe('on a phone', () => {
         await waitFor(() => expect(order).toEqual(['s-doing', 's-todo', 's-done']))
     })
 
-    it('asks before a delete from the menu, and gives the focus to the next row\'s menu (LFW-111)', async () => {
+    it('deletes an unused status from the menu at once, and gives the focus to the next row\'s menu (LFW-111)', async () => {
         phone()
         const user = userEvent.setup()
         await openApp(SETTINGS, { ...listRoutes([]), [`DELETE ${BASE}/s-todo`]: () => new Response(null, { status: 204 }) })
@@ -402,8 +492,7 @@ describe('on a phone', () => {
 
         await user.click(screen.getByRole('button', { name: 'Actions for To Do' }))
         await user.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'Delete' }))
-        const dialog = await screen.findByRole('dialog', { name: /Delete .To Do./ })
-        await user.click(within(dialog).getByRole('button', { name: 'Delete status' }))
+        expect(screen.queryByRole('dialog', { name: /Delete .To Do./ })).not.toBeInTheDocument()
 
         await waitFor(() => expect(rows().map(nameOf)).toEqual(['In Progress', 'Done']))
         await waitFor(() => expect(screen.getByRole('button', { name: 'Actions for In Progress' })).toHaveFocus())

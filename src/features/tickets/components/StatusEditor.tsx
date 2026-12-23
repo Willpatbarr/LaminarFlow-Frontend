@@ -23,6 +23,7 @@ import {
 } from '@/sync'
 
 import { columnOfStatus, columnsAfterStatusRename } from '../board'
+import { deleteStatusWithUndo } from './DeletedStatusToast'
 import { COLOURS, hueFor, isStarted } from '../statusLook'
 import { nameCount, overMessage } from '../limits'
 import { Icon } from '@/components/ui/icons/Icon'
@@ -100,7 +101,7 @@ export function StatusEditor(props: StatusEditorProps) {
     const [announcement, setAnnouncement] = createSignal('')
     let list: HTMLUListElement | undefined
 
-    async function confirmDelete(status: Status, moveTo: string | null) {
+    async function confirmDelete(status: Status, moveTo: string | null, offerUndo = false) {
         // The row that had the focus goes away: the one after it takes it, else the
         // one before (LFW-111). Found now, while the deleted row still has a place.
         const at = statuses().findIndex((other) => other.id === status.id)
@@ -109,11 +110,20 @@ export function StatusEditor(props: StatusEditorProps) {
         setDeleting(null)
         // Emptied first, so that a second delete is announced too.
         setAnnouncement('')
-        if (!(await deleteStatus(status.id, moveTo))) return
+        if (!(await (offerUndo ? deleteStatusWithUndo(status, moveTo) : deleteStatus(status.id, moveTo)))) return
         setAnnouncement(`Deleted ${name}.`)
         // With no row left, the field that adds one.
         const next = beside?.querySelector<HTMLElement>(ROW_DELETE) ?? list?.parentElement?.querySelector<HTMLElement>('.status-editor__new input')
         next?.focus()
+    }
+
+    // Nothing open uses it: deleted at once, with an Undo toast (LKIT-34). Archived
+    // tickets in it go where a person would most likely have sent them. In use, or the
+    // team's last status: the dialog asks first.
+    function askDelete(status: Status) {
+        const choices = statuses().filter((other) => other.id !== status.id && !isTempId(other.id))
+        if (using(status.id) === 0 && choices.length > 0) void confirmDelete(status, defaultMoveTarget(status, choices) || null, true)
+        else setDeleting(status)
     }
 
     return (
@@ -141,7 +151,7 @@ export function StatusEditor(props: StatusEditorProps) {
                             }}
                             onMove={(by) => void place(status().id, index() + by)}
                             onMoveTo={(to) => void place(status().id, to)}
-                            onDelete={() => setDeleting(status())}
+                            onDelete={() => askDelete(status())}
                         />
                     )}
                 </For>
