@@ -119,8 +119,10 @@ describe('a click outside the New ticket dialog', () => {
             expect(control).toHaveValue('Half a ticket')
             expect(control).toHaveFocus()
 
-            // Leaving on purpose still works.
+            // Leaving on purpose still works, once the words are let go (LKIT-53).
             await user.keyboard('{Escape}')
+            const question = screen.getByRole('dialog', { name: 'Discard this ticket?' })
+            await user.click(within(question).getByRole('button', { name: 'Discard' }))
             expect(dialog).not.toBeInTheDocument()
         })
     }

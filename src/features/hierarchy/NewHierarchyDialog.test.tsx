@@ -104,6 +104,8 @@ describe('NewHierarchyDialog', () => {
         const user = userEvent.setup()
         const { dialog, onCreated, onClose } = await fill(user, 'sprint')
         await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+        // A name was typed, so Cancel asks first (LKIT-53).
+        await user.click(within(screen.getByRole('dialog', { name: 'Discard this sprint?' })).getByRole('button', { name: 'Discard' }))
         expect(onClose).toHaveBeenCalledOnce()
         expect(onCreated).not.toHaveBeenCalled()
         expect(sync.createSprint).not.toHaveBeenCalled()
@@ -122,5 +124,18 @@ describe('NewHierarchyDialog', () => {
         sync.createEpic.mockResolvedValueOnce({ id: 'e-2', name: 'Thing' })
         await user.click(within(dialog).getByRole('button', { name: 'Create epic' }))
         await vi.waitFor(() => expect(onCreated).toHaveBeenCalledWith({ id: 'e-2', name: 'Thing' }))
+    })
+})
+
+// LKIT-53: a half-written epic is not thrown away by Escape without a word.
+describe('NewHierarchyDialog with words typed', () => {
+    it('asks "Discard this epic?" before Escape closes it', async () => {
+        const user = userEvent.setup()
+        const { onClose } = await fill(user, 'epic')
+        await user.keyboard('{Escape}')
+        const question = screen.getByRole('dialog', { name: 'Discard this epic?' })
+        expect(onClose).not.toHaveBeenCalled()
+        await user.click(within(question).getByRole('button', { name: 'Discard' }))
+        expect(onClose).toHaveBeenCalled()
     })
 })

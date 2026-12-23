@@ -1,4 +1,4 @@
-import { render, screen } from '@solidjs/testing-library'
+import { render, screen, waitFor, within } from '@solidjs/testing-library'
 import userEvent from '@testing-library/user-event'
 import { createSignal, Show } from 'solid-js'
 import { describe, expect, it, vi } from 'vitest'
@@ -122,5 +122,70 @@ describe('Modal', () => {
         await user.keyboard('{Enter}')
 
         expect(onConfirm).not.toHaveBeenCalled()
+    })
+})
+
+// LKIT-53: a form holding typed words asks before Escape or Cancel throws them away,
+// and a click outside does nothing.
+describe('Modal with words to lose', () => {
+    function Form() {
+        const [open, setOpen] = createSignal(true)
+        const [text, setText] = createSignal('')
+        return (
+            <Show when={open()} fallback={<p>Closed</p>}>
+                <Modal
+                    title="New ticket"
+                    confirm="Create ticket"
+                    discard={text().trim() !== '' ? 'Discard this ticket?' : undefined}
+                    onConfirm={() => setOpen(false)}
+                    onCancel={() => setOpen(false)}
+                >
+                    <Input label="Title" value={text()} onInput={setText} />
+                </Modal>
+            </Show>
+        )
+    }
+
+    it('asks before Escape closes it, and Keep editing goes back to the words', async () => {
+        const user = userEvent.setup()
+        render(() => <Form />)
+        const field = screen.getByLabelText('Title')
+        await user.type(field, 'Half a ticket')
+        await user.keyboard('{Escape}')
+
+        const question = screen.getByRole('dialog', { name: 'Discard this ticket?' })
+        expect(question).toHaveAccessibleDescription('What you typed will be lost.')
+        expect(within(question).getByRole('button', { name: 'Keep editing' })).toHaveFocus()
+        await user.click(within(question).getByRole('button', { name: 'Keep editing' }))
+
+        await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Discard this ticket?' })).not.toBeInTheDocument())
+        expect(screen.getByLabelText('Title')).toHaveValue('Half a ticket')
+        expect(screen.getByLabelText('Title')).toHaveFocus()
+    })
+
+    it('asks before Cancel closes it, and Discard closes both', async () => {
+        const user = userEvent.setup()
+        render(() => <Form />)
+        await user.type(screen.getByLabelText('Title'), 'Half a ticket')
+        await user.click(screen.getByRole('button', { name: 'Cancel' }))
+        const question = screen.getByRole('dialog', { name: 'Discard this ticket?' })
+        await user.click(within(question).getByRole('button', { name: 'Discard' }))
+
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+        expect(screen.getByText('Closed')).toBeInTheDocument()
+    })
+
+    it('does nothing on a click outside while it holds words, and closes at once when empty', async () => {
+        const user = userEvent.setup()
+        render(() => <Form />)
+        const dialog = screen.getByRole('dialog', { name: 'New ticket' })
+        await user.type(screen.getByLabelText('Title'), 'x')
+        await user.click(dialog.parentElement!)
+        expect(dialog).toBeInTheDocument()
+        expect(screen.queryByRole('dialog', { name: 'Discard this ticket?' })).not.toBeInTheDocument()
+
+        await user.type(screen.getByLabelText('Title'), '{Backspace}')
+        await user.keyboard('{Escape}')
+        expect(screen.getByText('Closed')).toBeInTheDocument()
     })
 })
