@@ -23,6 +23,12 @@ describe('oversizeMessage', () => {
             'a.bin is 25.10 MB; the limit is 25.00 MB.',
         )
     })
+
+    it('says just over the limit when even two decimals read the same (LFW-103)', () => {
+        expect(oversizeMessage(fileOf('over.bin', MAX_ATTACHMENT_BYTES + 1))).toBe(
+            'over.bin is just over the 25 MB limit.',
+        )
+    })
 })
 
 describe('imageUploader', () => {
