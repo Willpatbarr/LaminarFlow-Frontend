@@ -6,7 +6,6 @@ import { can, denial } from '@/features/auth'
 import { Button } from '@/components/ui/Button'
 import { Banner } from '@/components/ui/Banner'
 import { FieldFoot } from '@/components/ui/CharacterCount'
-import { Modal } from '@/components/ui/Modal'
 import { Popover } from '@/components/ui/Popover'
 import { Select } from '@/components/ui/Select'
 import { SkeletonBox } from '@/components/ui/Skeleton'
@@ -305,12 +304,11 @@ function DocumentEditor(props: DocumentEditorProps) {
         )
     }
 
-    const [confirmingArchive, setConfirmingArchive] = createSignal(false)
+    // At once, with the Undo toast, as a ticket and a list row do (LKIT-33): no question first.
     function archive() {
         // Leave first: the row disappears the moment it is archived, and this
         // page would show "not found" for a frame on the way out.
         const archiving = id()
-        setConfirmingArchive(false)
         navigate('/documents')
         void archiveDocumentWithUndo(archiving)
     }
@@ -338,13 +336,13 @@ function DocumentEditor(props: DocumentEditorProps) {
                     }}
                 />
             </Show>
-            {/* On a narrow screen this sits in a Popover, which makes way for the question. */}
+            {/* On a narrow screen this sits in a Popover, which closes as the page is left. */}
             <div class="document__action" data-popover-close>
                 <Button
                     variant="danger"
                     disabled={locked()}
                     disabledReason={denial('ticket:write', 'archive documents')}
-                    onClick={() => setConfirmingArchive(true)}
+                    onClick={archive}
                 >
                     Archive document
                 </Button>
@@ -540,17 +538,6 @@ function DocumentEditor(props: DocumentEditorProps) {
 
             <Show when={!narrow()}>
                 <PageRail label="Document actions">{actions()}</PageRail>
-            </Show>
-
-            <Show when={confirmingArchive()}>
-                <Modal
-                    title={`Archive “${props.doc.title.trim() || 'Untitled'}”?`}
-                    consequence="It leaves the list for everyone. Its comments are kept."
-                    confirm="Archive"
-                    destructive
-                    onConfirm={archive}
-                    onCancel={() => setConfirmingArchive(false)}
-                />
             </Show>
         </div>
     )

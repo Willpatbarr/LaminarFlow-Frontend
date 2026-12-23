@@ -228,7 +228,7 @@ describe('archiving a document (LFW-69)', () => {
         await waitFor(() => expect(calls).toEqual(['DELETE "2"', 'POST "3"']))
     })
 
-    it('archives from its page after asking, with words typed just before kept by Undo', async () => {
+    it('archives from its page at once, with words typed just before kept by Undo', async () => {
         await openApp('/documents/d-1', {
             ...listRoutes([], [notes]),
             'PUT /api/v1/documents/d-1': async (request) => ok(docBody({ ...notes, ...(await bodyOf(request)), version: 3 })),
@@ -238,8 +238,8 @@ describe('archiving a document (LFW-69)', () => {
         const user = userEvent.setup()
         await user.type(await screen.findByLabelText('Document title'), ' two')
         await user.click(screen.getByRole('button', { name: 'Archive document' }))
-        const dialog = await screen.findByRole('dialog', { name: /^Archive “Notes/ })
-        await user.click(within(dialog).getByRole('button', { name: 'Archive' }))
+        // No question first: Undo is the way back (LKIT-33).
+        expect(screen.queryByRole('dialog', { name: /^Archive/ })).not.toBeInTheDocument()
 
         expect(await screen.findByText('Archived “Notes two”')).toBeInTheDocument()
         expect(await screen.findByRole('button', { name: 'New document' })).toBeInTheDocument()
@@ -250,7 +250,7 @@ describe('archiving a document (LFW-69)', () => {
         await waitFor(() => expect(sync.documents).toMatchObject([{ id: 'd-1', title: 'Notes two', version: 5 }]))
     })
 
-    it('on a phone, asks after the Actions panel has closed', async () => {
+    it('on a phone, archives from the Actions panel at once', async () => {
         vi.stubGlobal('matchMedia', (query: string) => ({
             matches: true,
             media: query,
@@ -261,11 +261,8 @@ describe('archiving a document (LFW-69)', () => {
         const user = userEvent.setup()
         await user.click(await screen.findByRole('button', { name: 'Actions' }))
         await user.click(await screen.findByRole('button', { name: 'Archive document' }))
-        const dialog = await screen.findByRole('dialog', { name: 'Archive “Notes”?' })
-        expect(screen.queryByRole('dialog', { name: 'Document actions' })).not.toBeInTheDocument()
-        expect(dialog).toContainElement(document.activeElement as HTMLElement)
-        await user.click(within(dialog).getByRole('button', { name: 'Archive' }))
         expect(await screen.findByText('Archived “Notes”')).toBeInTheDocument()
+        expect(screen.queryByRole('dialog', { name: 'Document actions' })).not.toBeInTheDocument()
     })
 
     it('an archive that collided with an edit is decided on the page: keep theirs, or archive anyway', async () => {
@@ -289,7 +286,6 @@ describe('archiving a document (LFW-69)', () => {
         })
         const user = userEvent.setup()
         await user.click(await screen.findByRole('button', { name: 'Archive document' }))
-        await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Archive' }))
         await waitFor(() => expect(sync.outbox).toMatchObject([{ kind: 'archive', state: 'conflict' }]))
         // Its row is back, and cannot be archived again from there.
         await user.click(await screen.findByRole('button', { name: /^Actions for Notes, updated / }))

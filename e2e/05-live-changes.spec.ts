@@ -90,7 +90,6 @@ test('a ticket created and then archived elsewhere appears in, then leaves, an o
 
     // Bob is on the ticket page now; archiving takes it from everyone's list.
     await bobPage.getByRole('button', { name: 'Archive ticket' }).click()
-    await bobPage.getByRole('dialog').getByRole('button', { name: 'Archive' }).click()
 
     await expect(row).toHaveCount(0)
     await expect(page.getByText(`No tickets in ${world.projectName} yet`)).toBeVisible()
