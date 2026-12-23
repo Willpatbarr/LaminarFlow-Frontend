@@ -346,6 +346,47 @@ describe('two tabs on the same database (LFW-86)', () => {
         expect(sync.outbox).toMatchObject([{ entity_id: 't-1', payload: { title: 'Write the outbox X2 X1' } }])
     })
 
+    it('reads the database once per burst of the other tab\'s changes, not once per change (LFW-125)', async () => {
+        const dbName = freshName()
+        const net = manualConnectivity()
+        const options = { dbName, connectivity: net.connectivity }
+        stubFetch(listRoutes([ticket()]))
+        await startSync(ME, options)
+        await settled(() => expect(sync.hydrated).toBe(true))
+        // The other tab's database reads are counted.
+        let reads = 0
+        vi.resetModules()
+        vi.doMock('./db', async (original) => {
+            const real = await original<typeof import('./db')>()
+            return {
+                ...real,
+                openSyncDb: async (...args: Parameters<typeof real.openSyncDb>) => {
+                    const db = await real.openSyncDb(...args)
+                    const snapshot = db.snapshot.bind(db)
+                    db.snapshot = () => {
+                        reads++
+                        return snapshot()
+                    }
+                    return db
+                },
+            }
+        })
+        onTestFinished(() => void vi.doUnmock('./db'))
+        const other = await import('./store')
+        onTestFinished(() => other.stopSync())
+        await other.startSync(ME, options)
+        await settled(() => expect(other.sync.hydrated).toBe(true))
+        net.goOffline()
+        await new Promise((resolve) => setTimeout(resolve, 50))
+
+        const before = reads
+        await Promise.all(Array.from({ length: 12 }, (_, n) => updateTicket('t-1', { title: `Edit ${n + 1}` })))
+        await settled(() => expect(other.ticketById('t-1')?.title).toBe('Edit 12'))
+        await new Promise((resolve) => setTimeout(resolve, 50))
+        expect(other.ticketById('t-1')?.title).toBe('Edit 12')
+        expect(reads - before).toBeLessThanOrEqual(4)
+    })
+
     it('follows a ticket made in the other tab from its temporary id to its real one', async () => {
         const { other, net } = await openTwoTabs()
         net.goOffline()
