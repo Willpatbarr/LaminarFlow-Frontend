@@ -1207,7 +1207,7 @@ export interface paths {
         post?: never;
         /**
          * Delete a project and its tickets, for good
-         * @description Its tickets (archived ones too, with their comments, files and history), epics, sprints, milestones, boards, document folders and saved views (everyone's, shared or private; team-wide views stay) go with it, and nothing but a backup brings them back. Its documents are kept: they move to the project's team. Its box, with its pieces, is taken off every dashboard that has one. Each document moved is announced as `document.updated`, then the project as `project.deleted`, then each changed dashboard to its owner as `dashboard.updated`.
+         * @description Its tickets (archived ones too, with their comments, files and history), epics, sprints, milestones, boards, document folders and saved views (everyone's, shared or private, team-wide views of its boards among them; other team-wide views stay) go with it, and nothing but a backup brings them back. Its documents are kept: they move to the project's team. Its box, with its pieces, is taken off every dashboard that has one. Each document moved is announced as `document.updated`, then the project as `project.deleted`, then each changed dashboard to its owner as `dashboard.updated`.
          */
         delete: operations["delete-project"];
         options?: never;
@@ -2810,9 +2810,14 @@ export interface components {
             milestones: number;
             /**
              * Format: int64
-             * @description Saved views of this project a delete takes: everyone's, shared or private. Team-wide views are not counted, as they stay.
+             * @description Saved views a delete takes, everyone's, shared or private: the project's own, and team-wide views of one of its boards. Other team-wide views are not counted, as they stay.
              */
             saved_views: number;
+            /**
+             * Format: int64
+             * @description Of saved_views, the ones the caller does not own (a team's own view, which has no owner, among them).
+             */
+            saved_views_others: number;
             /**
              * Format: int64
              * @description Sprints a delete takes.
