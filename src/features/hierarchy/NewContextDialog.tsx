@@ -63,7 +63,8 @@ export function NewContextDialog(props: NewContextDialogProps) {
         } catch (error) {
             const lower = noun().toLowerCase()
             if ((error as { code?: unknown }).code === 'project_key_taken') setKeyRefused(KEY_TAKEN)
-            else if (classify(error) === 'conflict') setRefused(`A ${lower} with this name already exists. Choose another name.`)
+            // A project's only 409 is its letters; a team's is its name.
+            else if (props.kind === 'team' && classify(error) === 'conflict') setRefused(`A ${lower} with this name already exists. Choose another name.`)
             else {
                 const named = refusedName(error, `${lower} name`)
                 if (named) setRefused(named)

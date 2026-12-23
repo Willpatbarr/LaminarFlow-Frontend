@@ -108,6 +108,7 @@ import { identifierOf, isTempId } from './types'
 ║      ticketHead, archiveOnHold, unsyncedCount    a ticket's queue head; whether its archive is parked; how many changes are unsent
 ║      createTeam, createProject                   first-run setup; online only
 ║      deleteProject                               for good, once the server says so (LFW-2)
+║      projectHasTicketsOnServer, unsentForProject  what the delete dialog asks first
 ║      joinTeam                                    enter a team's invite code (ADR 0009); online only
 ║      startSync, stopSync, wipeLocalData          lifecycle (called from session.ts)
 ║      sync.connection                              the change feed's state, for the indicator
@@ -1291,6 +1292,42 @@ export async function deleteProject(projectId: string): Promise<void> {
     if (!response.ok) directFailure(response, error)
     await active.engine.applyRemote({ type: 'project.deleted', project_id: projectId, team_id: teamId })
     await caughtUp()
+}
+
+/** Whether the server holds any open ticket of the project (one asked for, not all). For the
+ *  delete dialog, whose local count can be behind the server. Throws when it cannot say:
+ *  an `ApiProblem`, or the fetch's own error with no connection. No API lists archived
+ *  tickets, so those are not seen here. */
+export async function projectHasTicketsOnServer(projectId: string): Promise<boolean> {
+    const active = running()
+    const { data, error, response } = await active.api.POST('/api/v1/tickets/list', {
+        body: { filter: { field: 'project', op: 'eq', value: projectId }, limit: 1 },
+    })
+    if (!data) directFailure(response, error)
+    return (data.items ?? []).length > 0
+}
+
+/** How many unsent changes go when the project is deleted: what the engine's dropProject
+ *  takes out of the outbox (its tickets, epics, sprints, milestones, boards, folders and
+ *  saved views, and comments on its tickets). A document's change is kept: it moves to the team. */
+export function unsentForProject(projectId: string): number {
+    const inProject = (row: { project_id?: string | null }) => row.project_id === projectId
+    const ids = new Set<string>()
+    for (const rows of [state.tickets, state.epics, state.sprints, state.milestones, state.boards, state.folders]) {
+        for (const row of rows as readonly { id: string; project_id?: string | null }[]) if (inProject(row)) ids.add(row.id)
+    }
+    for (const comment of state.comments) if (comment.ticket_id && ids.has(comment.ticket_id)) ids.add(comment.id)
+    for (const view of state.savedViews) if (inProject(view) || (view.board_id && ids.has(view.board_id))) ids.add(view.id)
+    return state.outbox.filter((entry) => {
+        if (entry.entity === 'document') return false
+        const payload = (entry.payload ?? {}) as Record<string, unknown>
+        return (
+            ids.has(entry.entity_id) ||
+            payload.project_id === projectId ||
+            ids.has(payload.ticket_id as string) ||
+            ids.has(payload.board_id as string)
+        )
+    }).length
 }
 
 // ── joining a team by its invite code (ADR 0009) ────────────────────────────

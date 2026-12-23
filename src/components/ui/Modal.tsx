@@ -9,8 +9,8 @@ type ModalProps = {
     /** The consequence, not the question restated: "2 tickets move to To Do"
      *  is what the reader needs in order to answer. */
     consequence?: string
-    /** The id of other content in the body that describes the dialog, used when
-     *  there is no `consequence` line. */
+    /** The ids of other content in the body that describes the dialog (space-separated),
+     *  read after the `consequence` line when there is one. */
     describedBy?: string
     /** Anything the answer needs besides yes or no - a field to fill in. */
     children?: JSX.Element
@@ -135,7 +135,7 @@ export function Modal(props: ModalProps) {
                         role="dialog"
                         aria-modal="true"
                         aria-labelledby={titleId}
-                        aria-describedby={props.consequence ? consequenceId : props.describedBy}
+                        aria-describedby={[props.consequence ? consequenceId : undefined, props.describedBy].filter(Boolean).join(' ') || undefined}
                         onKeyDown={props.onKeyDown}
                         onSubmit={(event) => {
                             event.preventDefault()

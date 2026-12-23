@@ -1,11 +1,11 @@
-import { createSignal, createUniqueId, For, Show, untrack } from 'solid-js'
+import { createSignal, createUniqueId, For, onSettled, Show, untrack } from 'solid-js'
 
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import { Modal } from '@/components/ui/Modal'
 import { denial } from '@/features/auth'
 import { KEY_HINT_EDIT, KEY_TAKEN, keyLetters, keyProblem, projectFailure } from '@/features/hierarchy/projectKey'
-import { deleteProject, renameProject, sync, type Project } from '@/sync'
+import { deleteProject, projectHasTicketsOnServer, renameProject, sync, unsentForProject, type Project } from '@/sync'
 
 import { refusedName } from '../tickets/components/FirstRunSetup'
 import { nameCount, overMessage } from '../tickets/limits'
@@ -40,12 +40,17 @@ export function ProjectsSection(props: { teamId: string }) {
     let heading: HTMLHeadingElement | undefined
     let list: HTMLUListElement | undefined
 
+    // Where the deleted row was, read as its dialog opens: focus goes to the row that takes
+    // its place, else the one before it, else the heading.
+    let deletedAt = -1
+
     function deleted(project: Project) {
         setDeleting(null)
         setAnnouncement(`${project.name} is deleted.`)
-        // The row's button had the focus and is gone: the next row's, else the heading.
         queueMicrotask(() => {
-            const next = list?.querySelector<HTMLElement>('.status-editor__actions button:not([disabled])')
+            const rows = [...(list?.querySelectorAll<HTMLElement>(':scope > li') ?? [])]
+            const row = rows[Math.min(deletedAt, rows.length - 1)]
+            const next = row?.querySelector<HTMLElement>('.status-editor__actions button:not([disabled])')
             ;(next ?? heading)?.focus()
         })
     }
@@ -96,6 +101,7 @@ export function ProjectsSection(props: { teamId: string }) {
                                     disabledReason={denial('project:write', 'delete projects')}
                                     onClick={() => {
                                         setAnnouncement('')
+                                        deletedAt = projects().findIndex((row) => row.id === project().id)
                                         setDeleting(project().id)
                                     }}
                                 >
@@ -223,16 +229,31 @@ function EditProjectDialog(props: { project: Project; onClose: () => void }) {
     )
 }
 
-/** What deleting a project takes with it, as the Swift app says it. */
-export function deleteConsequence(tickets: number): string {
-    return tickets === 0
-        ? "This project has no open tickets. Its epics, sprints, milestones and archived tickets are deleted too, and can't be brought back."
-        : `${tickets} ${tickets === 1 ? 'ticket is' : 'tickets are'} deleted for good, with all comments and files. So are the project's epics, sprints, milestones and archived tickets.`
+/** What deleting a project takes with it: the Swift app's sentence, then what else the server
+ *  deletes (internal/project/delete.go: boards, folders and saved views go by CASCADE, and its
+ *  box comes off every dashboard). `tickets`: how many, or 'some' when only the server knows. */
+export function deleteConsequence(tickets: number | 'some'): string {
+    const first =
+        tickets === 0
+            ? "This project has no open tickets. Its epics, sprints, milestones and archived tickets are deleted too, and can't be brought back."
+            : tickets === 'some'
+              ? "Its tickets are deleted for good, with all comments and files. So are the project's epics, sprints, milestones and archived tickets."
+              : `${tickets} ${tickets === 1 ? 'ticket is' : 'tickets are'} deleted for good, with all comments and files. So are the project's epics, sprints, milestones and archived tickets.`
+    return `${first} ${ALSO_DELETED}`
 }
 
-/** What deleting a project keeps: its documents, which move to its team. */
+const ALSO_DELETED =
+    "Its boards, document folders and saved views, including other people's, are deleted too, and its box comes off every dashboard."
+
+/** What deleting a project keeps: its documents, which move to its team, out of their folders. */
 export function documentsKept(count: number, team: string | undefined): string {
-    return `${count === 1 ? 'Its document is' : `Its ${count} documents are`} kept, in ${team ?? 'the team'}.`
+    return `${count === 1 ? 'Its document is' : `Its ${count} documents are`} kept, in ${team ?? 'the team'}, outside any folder.`
+}
+
+/** The unsent changes the delete drops, or nothing when there are none. */
+export function unsentLost(count: number): string | undefined {
+    if (count === 0) return undefined
+    return `${count} unsent ${count === 1 ? 'change' : 'changes'} to this project will be lost.`
 }
 
 const sameName = (typed: string, name: string) => typed.trim().toLocaleLowerCase() === name.trim().toLocaleLowerCase()
@@ -241,15 +262,34 @@ function DeleteProjectDialog(props: { project: Project; onDeleted: () => void; o
     const [typed, setTyped] = createSignal('')
     const [deleting, setDeleting] = createSignal(false)
     const [failure, setFailure] = createSignal<string>()
+    // With no ticket here, the server is asked (this copy holds no archived tickets and can be
+    // behind). Until it says it has none, the name is asked for: while it is asked, when it
+    // has some, and when it cannot say.
+    const [server, setServer] = createSignal<'asking' | 'none' | 'some' | 'unknown'>('asking')
     const keptId = createUniqueId()
+    const unsentId = createUniqueId()
     // Held from the start: the dialog goes as soon as the project leaves the store, which can be
     // before the call below has returned.
     const { onDeleted } = untrack(() => ({ onDeleted: props.onDeleted }))
 
     const tickets = () => sync.tickets.filter((ticket) => ticket.project_id === props.project.id).length
     const documents = () => sync.documents.filter((document) => document.project_id === props.project.id).length
+    const unsent = () => unsentLost(unsentForProject(props.project.id))
     const team = () => sync.teams.find((candidate) => candidate.id === props.project.team_id)?.name
-    const sure = () => tickets() === 0 || sameName(typed(), props.project.name)
+    const gated = () => tickets() > 0 || server() !== 'none'
+    const sure = () => !gated() || sameName(typed(), props.project.name)
+
+    onSettled(() => {
+        if (untrack(tickets) > 0) return
+        let live = true
+        projectHasTicketsOnServer(props.project.id).then(
+            (some) => live && setServer(some ? 'some' : 'none'),
+            () => live && setServer('unknown'),
+        )
+        return () => {
+            live = false
+        }
+    })
 
     async function remove() {
         if (!sure() || deleting()) return
@@ -264,10 +304,13 @@ function DeleteProjectDialog(props: { project: Project; onDeleted: () => void; o
         }
     }
 
+    const described = () => [documents() > 0 ? keptId : '', unsent() ? unsentId : ''].filter(Boolean).join(' ') || undefined
+
     return (
         <Modal
             title={`Delete “${props.project.name}”`}
-            consequence={deleteConsequence(tickets())}
+            consequence={deleteConsequence(tickets() > 0 ? tickets() : server() === 'none' ? 0 : 'some')}
+            describedBy={described()}
             confirm={deleting() ? 'Deleting…' : 'Delete project'}
             destructive
             confirmDisabled={!sure() || deleting()}
@@ -281,7 +324,14 @@ function DeleteProjectDialog(props: { project: Project; onDeleted: () => void; o
                     {documentsKept(documents(), team())}
                 </p>
             </Show>
-            <Show when={tickets() > 0}>
+            <Show when={unsent()}>
+                {(line) => (
+                    <p class="t-meta" id={unsentId}>
+                        {line()}
+                    </p>
+                )}
+            </Show>
+            <Show when={gated()}>
                 <p class="t-body">
                     To delete it, type its name: <strong>{props.project.name}</strong>
                 </p>

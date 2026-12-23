@@ -60,7 +60,7 @@ describe('making a project', () => {
         await user.type(within(dialog).getByLabelText(/^Name/), 'My mobile app')
         const letters = within(dialog).getByLabelText('Ticket ID letters')
         expect(letters).toHaveAttribute('placeholder', 'MMA')
-        expect(within(dialog).getByText(/Leave them empty to use the ones shown/)).toBeInTheDocument()
+        expect(within(dialog).getByText(/Leave them empty and the server picks, usually the ones shown\./)).toBeInTheDocument()
 
         await user.type(letters, 'la')
         expect(letters).toHaveValue('LA')
