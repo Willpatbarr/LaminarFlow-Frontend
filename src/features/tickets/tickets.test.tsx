@@ -502,6 +502,31 @@ describe('archiving from the list, with undo', () => {
         expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
         expect(await screen.findByText('Archived “From the page”')).toBeInTheDocument()
         expect(screen.getByRole('button', { name: 'Undo' })).toBeInTheDocument()
+        // The button went with its page: the focus lands on the list's heading, not on the body (LFW-127).
+        await vi.waitFor(() => expect(screen.getByRole('heading', { level: 1, name: 'Tickets' })).toHaveFocus())
+    })
+
+    it('on a phone, archiving from the ticket page puts the focus on the list heading too (LFW-127)', async () => {
+        vi.stubGlobal('matchMedia', (query: string) => ({
+            matches: true,
+            media: query,
+            addEventListener: () => {},
+            removeEventListener: () => {},
+        }))
+        await open('/tickets/t-1', {
+            ...listRoutes([ticket({ id: 't-1', title: 'From the phone', version: 2 })]),
+            'DELETE /api/v1/tickets/t-1': () => noContent(3),
+        })
+        const user = userEvent.setup()
+        await user.click(await screen.findByRole('button', { name: 'Archive ticket' }))
+        expect(await screen.findByText('Archived “From the phone”')).toBeInTheDocument()
+        await vi.waitFor(() => expect(screen.getByRole('heading', { level: 1, name: 'Tickets' })).toHaveFocus())
+    })
+
+    it('does not take the focus when the list is opened normally (LFW-127)', async () => {
+        await open('/tickets', listRoutes([ticket({ id: 't-1', title: 'Just here' })]))
+        expect(await screen.findByText('Just here')).toBeInTheDocument()
+        expect(screen.getByRole('heading', { level: 1, name: 'Tickets' })).not.toHaveFocus()
     })
 })
 
