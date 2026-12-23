@@ -9,6 +9,7 @@ import type { Count } from '@/components/ui/count'
 │      titleCount · descriptionCount · nameCount   → Count for a field
 │      overMessage                  "Title can be at most 200 characters; this one is 12 over."
 │      BLANK_TITLE                  the sentence for a title with nothing in it
+│      oneLine                      a pasted title made one line: each control character a space
 ├─ example ───────────────────────────────────────
 │      titleCount('  ' + 'x'.repeat(212))  →  { used: 212, max: 200 }
 */
@@ -55,3 +56,11 @@ export function overMessage(noun: string, count: Count): string | undefined {
     if (count.used <= count.max) return undefined
     return `${noun} can be at most ${count.max.toLocaleString('en-US')} characters; this one is ${(count.used - count.max).toLocaleString('en-US')} over.`
 }
+
+// The server refuses a title or name with a line break or any other control
+// character in it (LBE-75: C0 and C1, and the two Unicode line separators). A
+// pasted one is turned into a space, with the spaces around it, before saving.
+// An <input> already drops line feeds and carriage returns, but not tabs (LFW-121).
+const BREAKS = /\s*[\p{Cc}\u2028\u2029]+\s*/gu
+
+export const oneLine = (value: string): string => value.replace(BREAKS, ' ')

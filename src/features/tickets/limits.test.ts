@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import openapi from '../../../api/openapi.json?raw'
 
-import { codePoints, descriptionCount, LIMITS, nameCount, overMessage, titleCount } from './limits'
+import { codePoints, descriptionCount, LIMITS, nameCount, oneLine, overMessage, titleCount } from './limits'
 
 type Schemas = Record<string, { properties?: Record<string, { maxLength?: number }> }>
 
@@ -54,5 +54,15 @@ describe('counting', () => {
         expect(overMessage('Description', { used: 51_000, max: 50_000 })).toBe(
             'Description can be at most 50,000 characters; this one is 1,000 over.',
         )
+    })
+})
+
+describe('oneLine (LFW-121)', () => {
+    it('turns every control character, and the space around it, into one space', () => {
+        expect(oneLine('a\tb')).toBe('a b')
+        expect(oneLine('a\rb')).toBe('a b')
+        expect(oneLine('a \r\n\t b')).toBe('a b')
+        expect(oneLine('a\u0085b\u2028c\u0000d')).toBe('a b c d')
+        expect(oneLine('plain words')).toBe('plain words')
     })
 })

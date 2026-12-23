@@ -9,7 +9,7 @@ import { keysOf } from '@/features/shortcuts'
 import { ProjectPicker } from '@/features/context/ProjectPicker'
 import { createTicket, statusesForProject, sync } from '@/sync'
 
-import { descriptionCount, overMessage, titleCount } from '../limits'
+import { descriptionCount, oneLine, overMessage, titleCount } from '../limits'
 import { announceCreated } from './CreatedTicketToast'
 import { Checkbox } from '@/components/ui/Checkbox'
 
@@ -167,7 +167,7 @@ export function NewTicketDialog(props: NewTicketDialogProps) {
                 <Input
                     label="Title"
                     value={title()}
-                    onInput={setTitle}
+                    onInput={(value) => setTitle(oneLine(value))}
                     required
                     count={count()}
                     error={tooLong()}

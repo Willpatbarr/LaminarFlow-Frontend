@@ -24,7 +24,7 @@ import {
     type TicketConflict,
 } from '@/sync'
 
-import { BLANK_TITLE, overMessage, titleCount } from '../limits'
+import { BLANK_TITLE, oneLine, overMessage, titleCount } from '../limits'
 import { hueFor, isStarted } from '../statusLook'
 import type { Viewer } from '../viewer'
 import { AssigneeMarker } from './AssigneeMarker'
@@ -358,7 +358,7 @@ function LoadedTicketRow(props: LoadedRow) {
                     value={title()}
                     onInput={(value) => {
                         setBlankTried(false)
-                        setTitle(value)
+                        setTitle(oneLine(value))
                     }}
                     count={titleCount(title())}
                     error={titleError()}
