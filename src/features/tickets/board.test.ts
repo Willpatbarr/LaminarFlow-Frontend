@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { BoardColumn, Ticket } from '@/sync'
 
-import { cardsOf, columnsAfterStatusRename, dropIndex, inOrder, moveColumn, positionAt, renameColumn, setVisible, shownNames, statusFor, suggestedColumn, unmappedStatuses, withStatusIn } from './board'
+import { cardsOf, columnsAfterStatusRename, dropIndex, inOrder, moveColumn, placeIn, positionAt, renameColumn, setVisible, shownNames, statusFor, suggestedColumn, unmappedStatuses, withStatusIn } from './board'
 
 const col = (id: string, position: number, status_ids: string[], extra: Partial<BoardColumn> = {}): BoardColumn => ({
     id,
@@ -81,6 +81,27 @@ describe('cardsOf', () => {
         expect(cardsOf(columns[1], tickets, columns).map((t) => t.id)).toEqual(['t1'])
         expect(cardsOf(columns[0], tickets, columns).map((t) => t.id)).toEqual(['t2'])
         expect(cardsOf(columns[2], tickets, columns)).toEqual([])
+    })
+})
+
+describe('cards grouped by status', () => {
+    const column = col('c', 1, ['ready', 'review'])
+    const tickets = [card('r1', 'review', 1), card('m1', 'ready', 9), card('r2', 'review', 2), card('m2', 'ready', 10)]
+
+    it('stacks them in the column\'s order of statuses, then by position', () => {
+        expect(cardsOf(column, tickets).map((t) => t.id)).toEqual(['m1', 'm2', 'r1', 'r2'])
+    })
+
+    it('keeps a card among the cards of its status', () => {
+        const others = cardsOf(column, tickets)
+        expect(placeIn(column, others, 'ready', 4)).toEqual({ index: 2, start: 0, end: 2 })
+        expect(placeIn(column, others, 'review', 0)).toEqual({ index: 2, start: 2, end: 4 })
+        expect(placeIn(column, others, 'review', 3).index).toBe(3)
+    })
+
+    it('gives a status with no cards its own place between the others', () => {
+        const three = col('c', 1, ['ready', 'empty', 'review'])
+        expect(placeIn(three, cardsOf(three, tickets), 'empty', 0)).toEqual({ index: 2, start: 2, end: 2 })
     })
 })
 

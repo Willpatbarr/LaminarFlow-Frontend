@@ -19,7 +19,7 @@ import type { Entity } from './entity'
 //  - there is no call that writes a board as a whole. An edit is the difference
 //    between the row the screen shows and the server's copy, sent as the calls
 //    it takes: a rename, a column's name or visibility, the statuses of the
-//    columns whose set changed, and a reorder. Statuses first leave the
+//    columns whose list changed (its order counts), and a reorder. Statuses first leave the
 //    columns they are moving out of and then enter the ones they are moving
 //    into, because a status may sit in only one column of a board.
 //  - columns are not created or deleted from here (the default board's columns
@@ -228,7 +228,7 @@ export const boardEntity: Entity<'board'> = {
             }
             for (const column of columns) {
                 const was = known.get(column.id)!
-                const same = was.status_ids.length === column.status_ids.length && was.status_ids.every((id) => column.status_ids.includes(id))
+                const same = was.status_ids.length === column.status_ids.length && was.status_ids.every((id, index) => id === column.status_ids[index])
                 if (same) continue
                 const done = await setStatuses(column, column.status_ids)
                 if (done.type !== 'ok') return done

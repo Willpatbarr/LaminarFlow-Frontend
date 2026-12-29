@@ -33,6 +33,7 @@ import {
     lookStatus,
     moveColumn,
     dropIndex,
+    placeIn,
     positionAt,
     renameColumn,
     setVisible,
@@ -68,7 +69,9 @@ import { Checkbox } from '@/components/ui/Checkbox'
 │      drag a card to another column  →  one updateTicket({status_id, position}) on drop
 │      Space lifts a focused card, arrows move it, Space drops it, Escape puts it back
 */
-// A column shows the tickets of the statuses it maps to, in `position` order.
+// A column shows the tickets of the statuses it maps to, grouped by status in the
+// column's own order and by `position` within one. So a card moves up and down among the
+// cards of its status, and one from another column joins the group of the first status.
 // Nothing here keeps a copy of anything: columns come from the board row and
 // cards from the ticket rows, both in the local store, so a move, a rename or
 // a hide shows at once and is sent by the outbox like any other write.
@@ -152,12 +155,22 @@ export function Board(props: BoardProps) {
         setLift({ ticketId: ticket.id, columnId: column.id, index: cards(column).findIndex((card) => card.id === ticket.id), by })
     }
 
+    // The slot the card would really take: within its status's group.
+    function nearest(ticketId: string, to: { columnId: string; index: number }): number {
+        const column = columns().find((candidate) => candidate.id === to.columnId)
+        const ticket = tickets().find((candidate) => candidate.id === ticketId)
+        const statusId = column && ticket && statusFor(column, ticket)
+        return statusId ? placeIn(column, others(column), statusId, to.index).index : to.index
+    }
+
     // Returns the lift as it is after the step: reading `lift()` right after the
     // write still gives the one before it.
     function steer(next: Omit<Lift, 'ticketId' | 'by'>): Lift | null {
         const now = lift()
-        if (!now || (now.columnId === next.columnId && now.index === next.index)) return now
-        const moved = { ...now, ...next }
+        if (!now) return now
+        const index = nearest(now.ticketId, next)
+        if (now.columnId === next.columnId && now.index === index) return now
+        const moved = { ...now, ...next, index }
         setLift(moved)
         return moved
     }
@@ -195,12 +208,13 @@ export function Board(props: BoardProps) {
     // the card menu. `index` is the place among the column's other cards.
     function moveCard(ticket: Ticket, column: BoardColumn, statusId: string, index: number) {
         const rest = cards(column).filter((card) => card.id !== ticket.id)
+        const place = placeIn(column, rest, statusId, index)
         // The card below the drop, when it is in the status the card takes: the server
         // places the card above it and makes room if it has to. `position` is the local guess.
-        const below = rest[index]
-        const before_id = below && below.status_id === statusId ? below.id : null
-        const moved = updateTicket(ticket.id, { status_id: statusId, position: positionAt(rest, index), before_id })
-        say(`Dropped in ${column.name}, position ${index + 1} of ${rest.length + 1}.`)
+        const before_id = place.index < place.end ? rest[place.index].id : null
+        const position = positionAt(rest.slice(place.start, place.end), place.index - place.start)
+        const moved = updateTicket(ticket.id, { status_id: statusId, position, before_id })
+        say(`Dropped in ${column.name}, position ${place.index + 1} of ${rest.length + 1}.`)
         return moved
     }
 
@@ -508,6 +522,8 @@ function Card(props: CardProps) {
     const status = () => sync.statuses.find((candidate) => candidate.id === props.ticket.status_id)
     const title = () => props.ticket.title || 'Untitled'
     const at = () => props.siblings.findIndex((card) => card.id === id())
+    // Up and down stay among the cards of its own status, as a drag does.
+    const canStep = (by: -1 | 1) => at() >= 0 && props.siblings[at() + by]?.status_id === props.ticket.status_id
     const reason = () =>
         denial('ticket:write', 'move tickets') ?? (locked() ? 'This ticket has a change waiting to be resolved on its page.' : undefined)
     const menu = (describedBy?: string) => (
@@ -554,8 +570,8 @@ function Card(props: CardProps) {
                     type="button"
                     role="menuitem"
                     class="board__card-action"
-                    aria-disabled={at() <= 0 ? 'true' : undefined}
-                    onClick={() => at() > 0 && props.onMenuMove(props.column, at() - 1)}
+                    aria-disabled={canStep(-1) ? undefined : 'true'}
+                    onClick={() => canStep(-1) && props.onMenuMove(props.column, at() - 1)}
                 >
                     Move up
                 </button>
@@ -563,8 +579,8 @@ function Card(props: CardProps) {
                     type="button"
                     role="menuitem"
                     class="board__card-action"
-                    aria-disabled={at() < 0 || at() >= props.siblings.length - 1 ? 'true' : undefined}
-                    onClick={() => at() >= 0 && at() < props.siblings.length - 1 && props.onMenuMove(props.column, at() + 1)}
+                    aria-disabled={canStep(1) ? undefined : 'true'}
+                    onClick={() => canStep(1) && props.onMenuMove(props.column, at() + 1)}
                 >
                     Move down
                 </button>

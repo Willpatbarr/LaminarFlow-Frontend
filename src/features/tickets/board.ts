@@ -7,6 +7,7 @@ import type { Board, BoardColumn, Status, Ticket } from '@/sync'
 │      POSITION_STEP, byPosition
 │      cardsOf(column, tickets)             a column's cards in order
 │      statusFor(column, ticket)            the status a card takes in a column
+│      placeIn(column, others, status, at)  the nearest slot to `at` a card of that status may take
 │      dropIndex(boxes, y)                  the slot a pointer at `y` is over: top half before a card, bottom half after
 │      positionAt(others, index)            the position for a card dropped at `index`
 │      moveColumn · setVisible · renameColumn · withStatusIn   a board's columns, edited
@@ -26,7 +27,8 @@ export function byPosition(a: Pick<Ticket, 'position' | 'id'>, b: Pick<Ticket, '
     return a.position - b.position || a.id.localeCompare(b.id)
 }
 
-/** The tickets a column shows: those of its statuses, in order. Given the board's
+/** The tickets a column shows: those of its statuses, grouped by status in the column's
+ *  own order, and by position within a status. Given the board's
  *  `columns`, a status mapped into two columns shows its tickets in the first of them
  *  only (board order), so a card never renders twice even if the data has such a
  *  mapping (the server no longer writes one, LAM-134). */
@@ -38,7 +40,23 @@ export function cardsOf(column: BoardColumn, tickets: Ticket[], columns: BoardCo
     }
     return tickets
         .filter((ticket) => ticket.status_id !== null && column.status_ids.includes(ticket.status_id) && !earlier.has(ticket.status_id))
-        .sort(byPosition)
+        .sort((a, b) => column.status_ids.indexOf(a.status_id!) - column.status_ids.indexOf(b.status_id!) || byPosition(a, b))
+}
+
+/** The slot nearest `index` that a card in `statusId` may take among `others` (the column's
+ *  other cards, in order): cards stay grouped by status, so it is somewhere in its own
+ *  status's run. `start` and `end` are that run, for `others.slice(start, end)`. */
+export function placeIn(
+    column: BoardColumn,
+    others: Pick<Ticket, 'status_id'>[],
+    statusId: string,
+    index: number,
+): { index: number; start: number; end: number } {
+    const rank = column.status_ids.indexOf(statusId)
+    const ranks = others.map((card) => column.status_ids.indexOf(card.status_id ?? ''))
+    const start = ranks.filter((other) => other < rank).length
+    const end = start + ranks.filter((other) => other === rank).length
+    return { index: Math.max(start, Math.min(index, end)), start, end }
 }
 
 /** The status a card has once it is in `column`: the one it already has when the
@@ -58,7 +76,7 @@ export function dropIndex(boxes: { top: number; height: number }[], y: number): 
 }
 
 /** The position for a card dropped at `index` among `others` (the column's
- *  cards without the one being moved, in order). The server's own rule: the
+ *  cards of the same status without the one being moved, in order). The server's own rule: the
  *  midpoint between neighbours, a step beyond an end. When there is no whole
  *  number between two neighbours this lands on one of them, and the server
  *  renumbers the column when it gets the move. The server refuses a position
