@@ -72,7 +72,7 @@ it('edits the rules and the switch, and sends the whole list once, on Save', asy
     const save = section.getByRole('button', { name: 'Save GitHub rules' })
     expect(save).toBeDisabled()
 
-    await user.selectOptions(first.getByLabelText('And the ticket is'), 'In one of these statuses')
+    await user.selectOptions(first.getByLabelText('Move the ticket from'), 'Only statuses I choose')
     expect(await first.findByText(/at least one status/)).toBeInTheDocument()
     await user.click(first.getByRole('checkbox', { name: 'To Do' }))
     await waitFor(() => expect(first.queryByText(/at least one status/)).toBeNull())
@@ -86,7 +86,9 @@ it('edits the rules and the switch, and sends the whole list once, on Save', asy
     const third = await row(section, 3)
     await user.selectOptions(third.getByLabelText('When'), 'Release published')
     expect(await third.findByText('A release went out.')).toBeInTheDocument()
-    await user.selectOptions(third.getByLabelText('Move it to'), 'Done')
+    await user.selectOptions(third.getByLabelText('To'), 'Done')
+    // The sentence follows the edits.
+    expect(await third.findByText('On “Release published”, the ticket moves to Done, unless it is already there or further along.')).toBeInTheDocument()
     await user.click(section.getByRole('button', { name: 'Move rule 3 up' }))
     await user.click((await row(section, 3)).getByRole('checkbox', { name: 'Use rule 3' }))
     await user.click(section.getByRole('radio', { name: 'Live' }))
@@ -120,8 +122,8 @@ it('says the first rules are suggestions, and can save them as they are', async 
 it('asks for a status when the one a rule used was deleted', async () => {
     const section = await open({ [`GET ${RULES}`]: () => ok({ ...START, rules: [out(rule({ to_status_id: null }))] }) })
     const first = await row(section, 1)
-    expect(first.getByLabelText('Move it to')).toHaveDisplayValue('Choose a status')
-    expect(first.getByText(/until you choose the status/)).toBeInTheDocument()
+    expect(first.getByLabelText('To')).toHaveDisplayValue('Choose a status')
+    expect(first.getByText(/choose the status/)).toBeInTheDocument()
 })
 
 it('keeps the edits when someone else saved first, and offers their rules', async () => {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { RuleBody } from './api'
-import { editRule, moveRule, newRule, outcomeOf, problemOf, removeRule, repoError, sameRules, toBody, toDrafts, triggerLabel } from './rules'
+import { editRule, moveRule, newRule, outcomeOf, problemOf, removeRule, repoError, sameRules, sentenceOf, toBody, toDrafts, triggerLabel } from './rules'
 
 const rule = (extra: Partial<RuleBody> = {}): RuleBody => ({
     trigger: 'pull_merged',
@@ -45,6 +45,17 @@ it('says why a rule cannot act', () => {
     expect(problem({ from: 'listed', from_status_ids: ['gone'] })).toMatch(/at least one/)
     expect(problem({ trigger: 'other' })).toMatch(/does not know/)
     expect(problemOf(newRule('pull_merged'), ['s1'], ['pull_merged'])).toMatch(/choose the status/)
+})
+
+it('says the whole rule as a sentence, and says when a ticket goes back', () => {
+    const statuses = ['To Do', 'In Progress', 'In Review', 'Done'].map((name, i) => ({ id: `s${i}`, name }))
+    const say = (extra: Partial<RuleBody>) => sentenceOf(rule(extra), statuses)
+    expect(say({ trigger: 'branch_pushed', from: 'listed', from_status_ids: ['s0'] })).toBe('When a new branch is pushed, the ticket moves from To Do to In Progress.')
+    expect(say({ trigger: 'ci_failed', from: 'listed', from_status_ids: ['s3', 's2'] })).toBe('When CI fails, the ticket moves back from In Review or Done to In Progress.')
+    expect(say({ to_status_id: 's3' })).toBe('When a pull request is merged, the ticket moves to Done, unless it is already there or further along.')
+    expect(say({ from: 'any', repo: 'me/app' })).toBe('When a pull request is merged, the ticket moves to In Progress from any status, even a later one. Only in me/app.')
+    expect(say({ to_status_id: null })).toBeUndefined()
+    expect(say({ from: 'listed' })).toBeUndefined()
 })
 
 it('takes owner/name or nothing for a repository', () => {
