@@ -1,0 +1,146 @@
+/* GitHub on team settings: a switch, a card per rule, and what the rules did. */
+.github {
+  gap: var(--s-12);
+}
+
+.github__mode,
+.github__head,
+.github__save,
+.github__more {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-8) var(--s-12);
+}
+
+.github__mode > p,
+.github__save > p,
+.github__text,
+.github > p {
+  margin: 0;
+}
+
+.github__rules,
+.github__log {
+  display: grid;
+  gap: var(--s-12);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.github__rule {
+  display: grid;
+  gap: var(--s-12);
+  padding: var(--s-12);
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  background: var(--bg-raised);
+}
+
+.github__rule[data-off='true'] {
+  border-style: dashed;
+}
+
+.github__rule[data-dragging='true'] {
+  opacity: 0.5;
+}
+
+.github__handle {
+  display: inline-flex;
+  align-items: center;
+  color: var(--text-3);
+  cursor: grab;
+  user-select: none;
+}
+
+.github__number {
+  margin: 0 auto 0 0;
+  font-weight: 600;
+}
+
+.github__check {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-8);
+}
+
+.github__fields {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--s-12);
+}
+
+.github__text {
+  color: var(--text-2);
+}
+
+.github__problem {
+  color: var(--rust-fg);
+}
+
+.github__from {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-8) var(--s-16);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.github__from > legend {
+  padding: 0 0 var(--s-8);
+}
+
+.github__more {
+  align-items: end;
+  justify-content: space-between;
+}
+
+.github__conditions > .github__more {
+  padding-top: var(--s-8);
+}
+
+.github__repo {
+  flex: 0 1 280px;
+}
+
+.github__activity {
+  display: grid;
+  gap: var(--s-8);
+}
+
+.github__entry {
+  display: grid;
+  gap: var(--s-4);
+  overflow-wrap: anywhere;
+}
+
+.github__entry .t-meta {
+  color: var(--text-2);
+}
+
+@media (max-width: 640px) {
+  .github__fields {
+    grid-template-columns: 1fr;
+  }
+
+  /* Touch has no drag; the arrows do it. */
+  .github__handle {
+    display: none;
+  }
+
+  .github__head {
+    gap: var(--s-4);
+  }
+
+  .github__repo {
+    flex: 1 1 100%;
+  }
+}
+
+@media (pointer: coarse) {
+  .github__check {
+    min-height: var(--touch-target);
+  }
+}
