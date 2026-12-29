@@ -2587,6 +2587,38 @@
         ],
         "type": "object"
       },
+      "GithubPullBody": {
+        "additionalProperties": false,
+        "properties": {
+          "ref": {
+            "description": "The pull request's number.",
+            "type": "string"
+          },
+          "repo": {
+            "description": "owner/name",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "draft",
+              "open",
+              "merged",
+              "closed"
+            ],
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "repo",
+          "ref",
+          "url",
+          "state"
+        ],
+        "type": "object"
+      },
       "GithubRuleBody": {
         "additionalProperties": false,
         "properties": {
@@ -2791,6 +2823,34 @@
           "conclusion",
           "url",
           "updated_at"
+        ],
+        "type": "object"
+      },
+      "GithubSummaryBody": {
+        "additionalProperties": false,
+        "properties": {
+          "ci": {
+            "description": "As ci in GET /tickets/{id}/github.",
+            "enum": [
+              "none",
+              "running",
+              "passed",
+              "failed",
+              "cancelled"
+            ],
+            "type": "string"
+          },
+          "pull": {
+            "$ref": "#/components/schemas/GithubPullBody",
+            "description": "The ticket's newest pull request. Absent when it has none."
+          },
+          "ticket_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ticket_id",
+          "ci"
         ],
         "type": "object"
       },
@@ -4521,6 +4581,31 @@
           "name",
           "position",
           "status_id"
+        ],
+        "type": "object"
+      },
+      "ProjectGitHubOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/ProjectGitHubOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "items": {
+            "description": "One for each ticket with anything on GitHub, by ticket id.",
+            "items": {
+              "$ref": "#/components/schemas/GithubSummaryBody"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
         ],
         "type": "object"
       },
@@ -10189,6 +10274,46 @@
           }
         },
         "summary": "Count what deleting a project would take, without deleting it"
+      }
+    },
+    "/api/v1/projects/{id}/github": {
+      "get": {
+        "description": "For a board: one read in place of `GET /tickets/{id}/github` for every card. A ticket that is not in it has nothing on GitHub; archived tickets are left out. `ticket.github_updated` on the change feed carries the `project_id` to read again.",
+        "operationId": "list-project-github",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectGitHubOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "The pull request and CI to show on each ticket of a project"
       }
     },
     "/api/v1/review-requests": {

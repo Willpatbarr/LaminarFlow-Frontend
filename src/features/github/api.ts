@@ -4,11 +4,13 @@ import type { components } from '@/api/schema'
 
 /*
 ┌─ github ────────────────────────────────────────
-│  a team's GitHub rules and what they did
+│  a team's GitHub rules, what they did, and what GitHub has on its tickets
 ├─ out ───────────────────────────────────────────
 │      readRules(teamId)                       GET /teams/{id}/github-rules
 │      saveRules(teamId, version, mode, rules) PUT /teams/{id}/github-rules
 │      readLog(teamId)                         GET /teams/{id}/github-log
+│      readTicketStatus(ticketId)              GET /tickets/{id}/github
+│      readProjectStatus(projectId)            GET /projects/{id}/github
 │      Result                                  { ok, data } or why not
 */
 
@@ -17,6 +19,12 @@ export type Rules = Omit<Schemas['GithubRulesOutputBody'], '$schema'>
 export type RuleBody = Schemas['GithubRuleBody']
 export type Mode = Rules['mode']
 export type LogEntry = Schemas['GithubLogBody']
+export type TicketStatus = Omit<Schemas['TicketGitHubOutputBody'], '$schema'>
+export type CI = TicketStatus['ci']
+export type Link = Schemas['GithubLinkBody']
+export type Run = Schemas['GithubRunBody']
+export type Pull = Schemas['GithubPullBody']
+export type Summary = Schemas['GithubSummaryBody']
 
 export type Result<T> =
     | { ok: true; data: T }
@@ -56,3 +64,9 @@ export const saveRules = (teamId: string, version: number, mode: Mode, rules: Ru
 
 export const readLog = (teamId: string): Promise<Result<{ items: LogEntry[] }>> =>
     ask(() => api.GET('/api/v1/teams/{id}/github-log', { params: { path: { id: teamId }, query: { limit: 20 } } }))
+
+export const readTicketStatus = (ticketId: string): Promise<Result<TicketStatus>> =>
+    ask(() => api.GET('/api/v1/tickets/{id}/github', { params: { path: { id: ticketId } } }))
+
+export const readProjectStatus = (projectId: string): Promise<Result<{ items: Summary[] }>> =>
+    ask(() => api.GET('/api/v1/projects/{id}/github', { params: { path: { id: projectId } } }))

@@ -32,6 +32,7 @@ import {
 import { publishActivityFrame } from './activityEvents'
 import { publishLinkFrame } from './linkEvents'
 import { publishAttachmentFrame } from './attachmentEvents'
+import { publishGithubFrame } from './githubEvents'
 import { forgetDashboards, publishDashboardFrame, publishDashboardSignal } from './dashboardEvents'
 import { forgetPicks, readStoredPick, writeStoredPick, type StoredPick } from './pickStorage'
 import type {
@@ -458,6 +459,7 @@ export function startSync(accountId: string, options: StartOptions = {}): Promis
                 publishLinkFrame(frame)
                 // Nor are files: the attachments list hears them here (LFW-102).
                 publishAttachmentFrame(frame)
+                publishGithubFrame(frame)
                 publishActivityFrame(frame)
                 // The dashboard is not a row either: its board hears it here (LFW-2).
                 publishDashboardFrame(frame)

@@ -1,0 +1,63 @@
+/* The GitHub section of the ticket page, and the pull request on a board card. */
+.github-status {
+  display: grid;
+  gap: var(--s-12);
+  padding-top: var(--s-16);
+  border-top: 1px solid var(--border);
+}
+
+.github-status > p {
+  margin: 0;
+}
+
+.github-status__list,
+.github-status__runs {
+  display: grid;
+  gap: var(--s-12);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.github-status__item {
+  display: grid;
+  gap: var(--s-8);
+}
+
+.github-status__line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-4) var(--s-8);
+}
+
+.github-status__name {
+  overflow-wrap: anywhere;
+}
+
+.github-status__runs {
+  gap: var(--s-6);
+  padding-left: var(--s-12);
+  border-left: 2px solid var(--border);
+}
+
+.github-status summary {
+  cursor: pointer;
+}
+
+.github-status__commits {
+  margin-top: var(--s-12);
+}
+
+.github-card__pull {
+  white-space: nowrap;
+}
+
+@media (pointer: coarse) {
+  .github-status a,
+  .github-status summary {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--touch-target);
+  }
+}
