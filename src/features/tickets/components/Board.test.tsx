@@ -95,6 +95,33 @@ describe('moving a card', () => {
         await waitFor(() => expect(moves).toEqual([{ status_id: 's-doing', position: 2048 }]))
     })
 
+    it('stays with the cards of its status in a column that holds several', async () => {
+        const user = userEvent.setup()
+        const moves: unknown[] = []
+        const board = {
+            ...BOARD,
+            columns: [
+                { ...BOARD.columns[0], status_ids: ['s-done'] },
+                { ...BOARD.columns[1], status_ids: ['s-doing', 's-todo'] },
+            ],
+        }
+        const tickets = [...TICKETS, ticket({ id: 't-4', title: 'Fourth', status_id: 's-doing', position: 5000 }), ticket({ id: 't-5', title: 'Fifth', status_id: 's-done', position: 1 })]
+        await openApp('/boards/b-1', {
+            ...listRoutes(tickets, [], [board]),
+            'POST /api/v1/tickets/t-5/move': async (request) => {
+                moves.push(await bodyOf(request))
+                return ok(ticket({ id: 't-5', title: 'Fifth', status_id: 's-doing', position: 6024, version: 2 }))
+            },
+        })
+        // In Progress cards first, whatever their positions, because the column lists it first.
+        await waitFor(() => expect(titles('In Progress')).toEqual(['Third', 'Fourth', 'First', 'Second']))
+
+        within(screen.getByRole('region', { name: 'To Do' })).getByRole('listitem', { name: 'Fifth' }).focus()
+        await user.keyboard(' {ArrowRight}{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown} ')
+        await waitFor(() => expect(titles('In Progress')).toEqual(['Third', 'Fourth', 'Fifth', 'First', 'Second']))
+        await waitFor(() => expect(moves).toEqual([{ status_id: 's-doing', position: 6024 }]))
+    })
+
     it('each arrow key announces where the card is now, and the drop says the same place (LFW-63)', async () => {
         const user = userEvent.setup()
         const moved = ticket({ id: 't-1', title: 'First', status_id: 's-doing', position: 2048, version: 2 })

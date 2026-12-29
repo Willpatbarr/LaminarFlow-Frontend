@@ -5,6 +5,7 @@ import { PageLayout } from '@/components/ui/PageLayout'
 import { session } from '@/features/auth'
 import { TeamNameField } from '@/features/tickets/components/NameEditor'
 import { LabelEditor } from '@/features/tickets/components/LabelEditor'
+import { BoardColumnsSection } from '@/features/teams/BoardColumnsSection'
 import { InviteCodeSection } from '@/features/teams/InviteCodeSection'
 import { ProjectsSection } from '@/features/teams/ProjectsSection'
 import { StatusEditor } from '@/features/tickets/components/StatusEditor'
@@ -16,8 +17,8 @@ import { Icon } from '@/components/ui/icons/Icon'
 import { DisclosureCaret } from '@/components/ui/DisclosureCaret'
 import { useNarrowScreen } from '@/components/ui/useNarrowScreen'
 
-// /teams/:teamId/settings. The team's name, its invite code (ADR 0009), its projects (LFW-2), statuses (LAM-95) and labels (LAM-104); the board's
-// column menu opens the same editor (LAM-107).
+// /teams/:teamId/settings. The team's name, its invite code (ADR 0009), its projects (LFW-2), statuses (LAM-95),
+// board columns and labels (LAM-104); the board's column menu opens the same editor (LAM-107).
 export function TeamSettingsPage() {
     const params = useParams<{ teamId: string }>()
     const team = () => sync.teams.find((candidate) => candidate.id === params.teamId)
@@ -72,6 +73,7 @@ export function TeamSettingsPage() {
                                 </p>
                                 <StatusEditor teamId={found().id} />
                             </section>
+                            <BoardColumnsSection teamId={found().id} />
                             <details class="settings__section settings__collapsible" open={labelsOpen}>
                                 <summary class="disclosure-summary settings__summary">
                                     <DisclosureCaret />

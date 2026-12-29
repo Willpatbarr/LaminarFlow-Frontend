@@ -572,7 +572,7 @@ export interface paths {
         get?: never;
         /**
          * Rename a column or show or hide it
-         * @description Each member is optional and an omitted one is left alone. `is_visible` is stored on the column, which belongs to one board, so hiding it affects that board only. Announced as `board.column.updated`.
+         * @description Each member is optional and an omitted one is left alone. `is_visible` is stored on the column, which belongs to one board, so hiding it affects that board only, unless the team's boards share columns. Announced as `board.column.updated`.
          */
         put: operations["update-column"];
         post?: never;
@@ -596,7 +596,7 @@ export interface paths {
         get?: never;
         /**
          * Set the statuses a column holds
-         * @description The full set for this column; an empty list unmaps every status. A status outside the board's team is a 422 `status_not_found`; one another column of this board holds is a 422 `status_already_mapped`, both at `body.status_ids`. Announced as `board.column.updated`.
+         * @description The full set for this column, in order; an empty list unmaps every status. A status outside the board's team is a 422 `status_not_found`; one another column of this board holds is a 422 `status_already_mapped`, both at `body.status_ids`. Announced as `board.column.updated`.
          */
         put: operations["set-column-statuses"];
         post?: never;
@@ -1226,7 +1226,7 @@ export interface paths {
         put?: never;
         /**
          * Create a board on a project
-         * @description Starts with one column per status the team has, each mapped to its status, like the board a project is created with. Many boards per project; none is privileged. Announced as `board.created`.
+         * @description Starts with one column per status the team has, each mapped to its status, like the board a project is created with, or with the team's columns when its boards share them (`/teams/{id}/board-columns`). Many boards per project; none is privileged. Announced as `board.created`.
          */
         post: operations["create-board"];
         delete?: never;
@@ -1684,6 +1684,68 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/teams/{id}/board-columns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the columns every board of a team shares */
+        get: operations["get-team-board-columns"];
+        /**
+         * Replace the columns on every board of a team
+         * @description Takes the whole list, in order. `version` is the one that was read; if the columns have been saved since, the answer is a 409 `team_columns_conflict` and nothing is written. From the first save on, the team's boards share these columns: a new project's board starts with them, and a column edited through `/boards/{id}/columns` changes on every board. Tickets are not touched; one whose status is in no column is on no board. Each board is announced as `board.updated`.
+         */
+        put: operations["save-team-board-columns"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{id}/github-log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What GitHub activity did, or would have done, to a team's tickets
+         * @description Newest first. What happened before the repository was followed is not in it.
+         */
+        get: operations["list-github-log"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{id}/github-rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read what GitHub activity does to a team's tickets */
+        get: operations["get-github-rules"];
+        /**
+         * Replace a team's GitHub rules and switch
+         * @description Takes the whole list, in order. `version` is the one that was read; if the rules have been saved since, the answer is a 409 `github_rules_conflict` and nothing is written. A rule naming an unknown trigger or another team's status is a 422 `github_rule_invalid` at `body.rules[i]`. Applies from the next event on: what was already decided is not decided again.
+         */
+        put: operations["save-github-rules"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/teams/{id}/invite-code": {
         parameters: {
             query?: never;
@@ -1909,6 +1971,26 @@ export interface paths {
          * @description Idempotent: unlinking a pair that is not linked is a 204. Only an unknown ticket, or one outside the caller's workspaces, is `not_found`. Publishes `ticket.document_unlinked` when a link was removed.
          */
         delete: operations["unlink-ticket-document"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tickets/{id}/github": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A ticket's branches, pull requests and commits on GitHub, and their CI
+         * @description Empty when nothing on GitHub names the ticket, or the server follows no repository. Up to a minute behind GitHub. `ticket.github_updated` on the change feed says when to read it again.
+         */
+        get: operations["get-ticket-github"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2270,7 +2352,7 @@ export interface components {
             readonly $schema?: string;
             board_id: string;
             id: string;
-            /** @description Whether the board shows the column. Stored per board, because a column belongs to one board. */
+            /** @description Whether the board shows the column. */
             is_visible: boolean;
             /** @description The column's own label. Not a status name: one column may hold several statuses. */
             name: string;
@@ -2279,7 +2361,7 @@ export interface components {
              * @description An ordering hint, not a slot. Duplicates are legal; ties read in id order.
              */
             position: number;
-            /** @description The statuses whose tickets this column shows. A status is in at most one column of a board. */
+            /** @description The statuses whose tickets this column shows, in the order their tickets are grouped. A status is in at most one column of a board. */
             status_ids: string[] | null;
         };
         CommentBody: {
@@ -3076,6 +3158,143 @@ export interface components {
             project_id: string;
             /** Format: date-time */
             updated_at: string;
+        };
+        GithubLinkBody: {
+            /**
+             * @description The runs on its newest commit, together.
+             * @enum {string}
+             */
+            ci: "none" | "running" | "passed" | "failed" | "cancelled";
+            /** @enum {string} */
+            kind: "branch" | "pull" | "commit";
+            /** Format: date-time */
+            occurred_at: string;
+            /** @description The branch's name, the pull request's number or the commit's sha. */
+            ref: string;
+            /** @description owner/name */
+            repo: string;
+            runs: components["schemas"]["GithubRunBody"][];
+            /**
+             * @description A pull request's. Null for a branch or a commit.
+             * @enum {string|null}
+             */
+            state: "draft" | "open" | "merged" | "closed" | null;
+            title: string;
+            url: string;
+        };
+        GithubLogBody: {
+            /** @description The name of the ticket's status at the time. */
+            from_status: string | null;
+            /** Format: date-time */
+            handled_at: string;
+            id: string;
+            /** @description The ticket's id as a person says it: LBE-84. */
+            identifier: string | null;
+            /** Format: date-time */
+            occurred_at: string;
+            /**
+             * @description would_move: the team is in test mode.
+             * @enum {string}
+             */
+            outcome: "moved" | "would_move" | "not_moved";
+            /** @description Why the ticket was not moved, for a person. */
+            reason: string | null;
+            repo: string;
+            ticket_id: string;
+            /** @description The name of the status it moved to, or would have. */
+            to_status: string | null;
+            trigger: string;
+            /** @description The branch, pull request, commit or CI run on GitHub. */
+            url: string;
+        };
+        GithubLogOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/v1/schemas/GithubLogOutputBody.json
+             */
+            readonly $schema?: string;
+            items: components["schemas"]["GithubLogBody"][];
+        };
+        GithubRuleBody: {
+            /** @description Only when the text says it finishes the ticket: fix, close or resolve (any form) and then the id, as in "Fixes LBE-84". */
+            closing_only: boolean;
+            enabled: boolean;
+            /**
+             * @description Where the ticket must be. any: wherever it is, which can move it backwards. earlier: in a status before the target in the team's order, or in none. listed: in one of from_status_ids.
+             * @enum {string}
+             */
+            from: "any" | "earlier" | "listed";
+            /** @description For from=listed, the statuses; ignored and stored empty otherwise. */
+            from_status_ids: string[];
+            /** @description Only in this repository, as owner/name. Empty for any. */
+            repo: string;
+            /**
+             * Format: uuid
+             * @description The status the ticket moves to. Null once that status has been deleted: the rule then does nothing until another is chosen.
+             */
+            to_status_id: string | null;
+            /** @description What happened: the name of one of triggers. An unknown one is a 422 github_rule_invalid. */
+            trigger: string;
+        };
+        GithubRuleOut: {
+            /** @description Only when the text says it finishes the ticket: fix, close or resolve (any form) and then the id, as in "Fixes LBE-84". */
+            closing_only: boolean;
+            enabled: boolean;
+            /**
+             * @description Where the ticket must be. any: wherever it is, which can move it backwards. earlier: in a status before the target in the team's order, or in none. listed: in one of from_status_ids.
+             * @enum {string}
+             */
+            from: "any" | "earlier" | "listed";
+            /** @description For from=listed, the statuses; ignored and stored empty otherwise. */
+            from_status_ids: string[];
+            /** @description Why the rule cannot act, for a person: a status it needs was deleted. Null when it can. */
+            problem: string | null;
+            /** @description Only in this repository, as owner/name. Empty for any. */
+            repo: string;
+            /**
+             * Format: uuid
+             * @description The status the ticket moves to. Null once that status has been deleted: the rule then does nothing until another is chosen.
+             */
+            to_status_id: string | null;
+            /** @description What happened: the name of one of triggers. An unknown one is a 422 github_rule_invalid. */
+            trigger: string;
+        };
+        GithubRulesOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/v1/schemas/GithubRulesOutputBody.json
+             */
+            readonly $schema?: string;
+            /**
+             * @description off: nothing is decided. test: each event is decided and logged, and no ticket moves. live: tickets move.
+             * @enum {string}
+             */
+            mode: "off" | "test" | "live";
+            /** @description In order. The first that fits an event is the one that acts. */
+            rules: components["schemas"]["GithubRuleOut"][];
+            /** @description Every trigger a rule may name. More may be added. */
+            triggers: components["schemas"]["GithubTriggerBody"][];
+            /**
+             * Format: int64
+             * @description Send it back with a PUT. 0: never saved, so rules are suggestions made from the team's statuses, in test mode.
+             */
+            version: number;
+        };
+        GithubRunBody: {
+            /** @description GitHub's own word, once completed: success, failure, cancelled, skipped and others. */
+            conclusion: string | null;
+            /** @description GitHub's own word: queued, in_progress, completed and others. */
+            status: string;
+            /** Format: date-time */
+            updated_at: string;
+            url: string;
+            workflow: string;
+        };
+        GithubTriggerBody: {
+            description: string;
+            name: string;
         };
         Group: {
             conditions?: components["schemas"]["Condition"][] | null;
@@ -3943,6 +4162,38 @@ export interface components {
             /** Format: uuid */
             account_id: string;
         };
+        SaveGitHubRulesInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/v1/schemas/SaveGitHubRulesInputBody.json
+             */
+            readonly $schema?: string;
+            /** @enum {string} */
+            mode: "off" | "test" | "live";
+            /** @description The whole list. It replaces the one stored. */
+            rules: components["schemas"]["GithubRuleBody"][];
+            /**
+             * Format: int64
+             * @description The version these rules were edited from.
+             */
+            version: number;
+        };
+        SaveTeamColumnsInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/v1/schemas/SaveTeamColumnsInputBody.json
+             */
+            readonly $schema?: string;
+            /** @description The whole list, in order. It replaces the one stored. */
+            columns: components["schemas"]["TeamColumnBody"][];
+            /**
+             * Format: int64
+             * @description The version these were edited from.
+             */
+            version: number;
+        };
         SavedViewBody: {
             /**
              * Format: uri
@@ -4141,6 +4392,44 @@ export interface components {
             statuses: components["schemas"]["StatusBody"][] | null;
             workspace_id: string;
         };
+        TeamColumnBody: {
+            /**
+             * Format: uuid
+             * @description Null for a column that is not stored yet. The team's column, not a board's: each board's copy has its own id.
+             */
+            id: string | null;
+            /** @description Whether the boards show it. */
+            is_visible: boolean;
+            /** @description The column's own label, not a status name. */
+            name: string;
+            /** @description The statuses it shows, in the order their tickets are grouped. A status is in at most one column. A ticket dropped in the column takes the first. */
+            status_ids: string[];
+        };
+        TeamColumnsOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/v1/schemas/TeamColumnsOutputBody.json
+             */
+            readonly $schema?: string;
+            /**
+             * Format: int64
+             * @description How many boards the team has.
+             */
+            boards: number;
+            /** @description In order. */
+            columns: components["schemas"]["TeamColumnBody"][];
+            /**
+             * Format: int64
+             * @description How many of them saving these columns unchanged would alter. 0 once saved.
+             */
+            differ: number;
+            /**
+             * Format: int64
+             * @description Send it back with a PUT. 0: never saved, so each board still has its own columns and these are the oldest board's.
+             */
+            version: number;
+        };
         TicketBody: {
             /**
              * Format: uri
@@ -4304,6 +4593,21 @@ export interface components {
              * @description Starts at 1 and rises by exactly 1 on every update, archive and restore. Send it back as If-Match to make a write conditional; also in the ETag header. See the If-Match parameter.
              */
             version: number;
+        };
+        TicketGitHubOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/v1/schemas/TicketGitHubOutputBody.json
+             */
+            readonly $schema?: string;
+            /**
+             * @description The one to show for the ticket: that of the newest link that has runs.
+             * @enum {string}
+             */
+            ci: "none" | "running" | "passed" | "failed" | "cancelled";
+            /** @description Newest first, at most 100. */
+            links: components["schemas"]["GithubLinkBody"][];
         };
         TokenBody: {
             /** Format: date-time */
@@ -8017,6 +8321,171 @@ export interface operations {
             };
         };
     };
+    "get-team-board-columns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamColumnsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "save-team-board-columns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveTeamColumnsInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamColumnsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "list-github-log": {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GithubLogOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "get-github-rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GithubRulesOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "save-github-rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveGitHubRulesInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GithubRulesOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     "get-team-invite-code": {
         parameters: {
             query?: never;
@@ -8475,6 +8944,37 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "get-ticket-github": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketGitHubOutputBody"];
+                };
             };
             /** @description Error */
             default: {

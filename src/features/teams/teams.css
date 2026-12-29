@@ -65,3 +65,139 @@
 .invite-code__problem {
   color: var(--rust-fg);
 }
+
+/* Board columns on team settings: a card per column, its statuses in order inside. */
+.board-columns {
+  gap: var(--s-12);
+}
+
+.board-columns__list,
+.board-columns__statuses {
+  display: grid;
+  gap: var(--s-8);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.board-columns__list {
+  gap: var(--s-12);
+}
+
+.board-columns__column {
+  display: grid;
+  gap: var(--s-8);
+  padding: var(--s-12);
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  background: var(--bg-raised);
+}
+
+.board-columns__column--none {
+  border-style: dashed;
+  background: none;
+}
+
+.board-columns__column[data-dragging='true'],
+.board-columns__status[data-dragging='true'] {
+  opacity: 0.5;
+}
+
+.board-columns__head,
+.board-columns__status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-8) var(--s-12);
+}
+
+.board-columns__status {
+  padding-left: var(--s-22);
+}
+
+.board-columns__name {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+
+.board-columns__pick {
+  flex: 0 1 200px;
+  min-width: 120px;
+  margin-left: auto;
+}
+
+.board-columns__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--s-4);
+}
+
+.board-columns__shown {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-8);
+  margin-right: var(--s-8);
+}
+
+.board-columns__empty,
+.board-columns__none-title,
+.board-columns__differ,
+.board-columns__problem,
+.board-columns__save > p {
+  margin: 0;
+}
+
+.board-columns__empty {
+  color: var(--text-2);
+}
+
+.board-columns__problem {
+  color: var(--rust-fg);
+}
+
+.board-columns__new {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: var(--s-12);
+}
+
+.board-columns__save {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-8) var(--s-12);
+}
+
+@media (max-width: 640px) {
+  /* The status on one line, its column and arrows on the next. */
+  .board-columns__status {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    padding-left: 0;
+  }
+
+  .board-columns__status > .chip {
+    grid-column: 2 / -1;
+    justify-self: start;
+  }
+
+  .board-columns__pick {
+    grid-column: 1 / 3;
+    margin-left: 0;
+  }
+
+  .board-columns__new {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (pointer: coarse) {
+  .board-columns__actions {
+    gap: var(--s-8);
+  }
+
+  .board-columns__shown {
+    min-height: var(--touch-target);
+  }
+}

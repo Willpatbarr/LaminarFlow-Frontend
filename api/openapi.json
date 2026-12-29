@@ -717,7 +717,7 @@
             "type": "string"
           },
           "is_visible": {
-            "description": "Whether the board shows the column. Stored per board, because a column belongs to one board.",
+            "description": "Whether the board shows the column.",
             "type": "boolean"
           },
           "name": {
@@ -730,7 +730,7 @@
             "type": "integer"
           },
           "status_ids": {
-            "description": "The statuses whose tickets this column shows. A status is in at most one column of a board.",
+            "description": "The statuses whose tickets this column shows, in the order their tickets are grouped. A status is in at most one column of a board.",
             "items": {
               "type": "string"
             },
@@ -2406,6 +2406,407 @@
           "name",
           "created_at",
           "updated_at"
+        ],
+        "type": "object"
+      },
+      "GithubLinkBody": {
+        "additionalProperties": false,
+        "properties": {
+          "ci": {
+            "description": "The runs on its newest commit, together.",
+            "enum": [
+              "none",
+              "running",
+              "passed",
+              "failed",
+              "cancelled"
+            ],
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "branch",
+              "pull",
+              "commit"
+            ],
+            "type": "string"
+          },
+          "occurred_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "ref": {
+            "description": "The branch's name, the pull request's number or the commit's sha.",
+            "type": "string"
+          },
+          "repo": {
+            "description": "owner/name",
+            "type": "string"
+          },
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/GithubRunBody"
+            },
+            "type": "array"
+          },
+          "state": {
+            "description": "A pull request's. Null for a branch or a commit.",
+            "enum": [
+              "draft",
+              "open",
+              "merged",
+              "closed"
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "repo",
+          "ref",
+          "title",
+          "url",
+          "state",
+          "ci",
+          "runs",
+          "occurred_at"
+        ],
+        "type": "object"
+      },
+      "GithubLogBody": {
+        "additionalProperties": false,
+        "properties": {
+          "from_status": {
+            "description": "The name of the ticket's status at the time.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "handled_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "identifier": {
+            "description": "The ticket's id as a person says it: LBE-84.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "occurred_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "outcome": {
+            "description": "would_move: the team is in test mode.",
+            "enum": [
+              "moved",
+              "would_move",
+              "not_moved"
+            ],
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why the ticket was not moved, for a person.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "repo": {
+            "type": "string"
+          },
+          "ticket_id": {
+            "type": "string"
+          },
+          "to_status": {
+            "description": "The name of the status it moved to, or would have.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "trigger": {
+            "type": "string"
+          },
+          "url": {
+            "description": "The branch, pull request, commit or CI run on GitHub.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "ticket_id",
+          "identifier",
+          "trigger",
+          "repo",
+          "url",
+          "outcome",
+          "reason",
+          "from_status",
+          "to_status",
+          "occurred_at",
+          "handled_at"
+        ],
+        "type": "object"
+      },
+      "GithubLogOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/GithubLogOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/GithubLogBody"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "GithubRuleBody": {
+        "additionalProperties": false,
+        "properties": {
+          "closing_only": {
+            "description": "Only when the text says it finishes the ticket: fix, close or resolve (any form) and then the id, as in \"Fixes LBE-84\".",
+            "type": "boolean"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "from": {
+            "description": "Where the ticket must be. any: wherever it is, which can move it backwards. earlier: in a status before the target in the team's order, or in none. listed: in one of from_status_ids.",
+            "enum": [
+              "any",
+              "earlier",
+              "listed"
+            ],
+            "type": "string"
+          },
+          "from_status_ids": {
+            "description": "For from=listed, the statuses; ignored and stored empty otherwise.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 200,
+            "type": "array"
+          },
+          "repo": {
+            "description": "Only in this repository, as owner/name. Empty for any.",
+            "maxLength": 200,
+            "type": "string"
+          },
+          "to_status_id": {
+            "description": "The status the ticket moves to. Null once that status has been deleted: the rule then does nothing until another is chosen.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "trigger": {
+            "description": "What happened: the name of one of triggers. An unknown one is a 422 github_rule_invalid.",
+            "maxLength": 50,
+            "type": "string"
+          }
+        },
+        "required": [
+          "trigger",
+          "from",
+          "from_status_ids",
+          "closing_only",
+          "repo",
+          "to_status_id",
+          "enabled"
+        ],
+        "type": "object"
+      },
+      "GithubRuleOut": {
+        "additionalProperties": false,
+        "properties": {
+          "closing_only": {
+            "description": "Only when the text says it finishes the ticket: fix, close or resolve (any form) and then the id, as in \"Fixes LBE-84\".",
+            "type": "boolean"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "from": {
+            "description": "Where the ticket must be. any: wherever it is, which can move it backwards. earlier: in a status before the target in the team's order, or in none. listed: in one of from_status_ids.",
+            "enum": [
+              "any",
+              "earlier",
+              "listed"
+            ],
+            "type": "string"
+          },
+          "from_status_ids": {
+            "description": "For from=listed, the statuses; ignored and stored empty otherwise.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 200,
+            "type": "array"
+          },
+          "problem": {
+            "description": "Why the rule cannot act, for a person: a status it needs was deleted. Null when it can.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "repo": {
+            "description": "Only in this repository, as owner/name. Empty for any.",
+            "maxLength": 200,
+            "type": "string"
+          },
+          "to_status_id": {
+            "description": "The status the ticket moves to. Null once that status has been deleted: the rule then does nothing until another is chosen.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "trigger": {
+            "description": "What happened: the name of one of triggers. An unknown one is a 422 github_rule_invalid.",
+            "maxLength": 50,
+            "type": "string"
+          }
+        },
+        "required": [
+          "trigger",
+          "from",
+          "from_status_ids",
+          "closing_only",
+          "repo",
+          "to_status_id",
+          "enabled",
+          "problem"
+        ],
+        "type": "object"
+      },
+      "GithubRulesOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/GithubRulesOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "mode": {
+            "description": "off: nothing is decided. test: each event is decided and logged, and no ticket moves. live: tickets move.",
+            "enum": [
+              "off",
+              "test",
+              "live"
+            ],
+            "type": "string"
+          },
+          "rules": {
+            "description": "In order. The first that fits an event is the one that acts.",
+            "items": {
+              "$ref": "#/components/schemas/GithubRuleOut"
+            },
+            "type": "array"
+          },
+          "triggers": {
+            "description": "Every trigger a rule may name. More may be added.",
+            "items": {
+              "$ref": "#/components/schemas/GithubTriggerBody"
+            },
+            "type": "array"
+          },
+          "version": {
+            "description": "Send it back with a PUT. 0: never saved, so rules are suggestions made from the team's statuses, in test mode.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "mode",
+          "version",
+          "rules",
+          "triggers"
+        ],
+        "type": "object"
+      },
+      "GithubRunBody": {
+        "additionalProperties": false,
+        "properties": {
+          "conclusion": {
+            "description": "GitHub's own word, once completed: success, failure, cancelled, skipped and others.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "description": "GitHub's own word: queued, in_progress, completed and others.",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "workflow": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workflow",
+          "status",
+          "conclusion",
+          "url",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "GithubTriggerBody": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "description"
         ],
         "type": "object"
       },
@@ -4581,6 +4982,81 @@
         ],
         "type": "object"
       },
+      "SaveGitHubRulesInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/SaveGitHubRulesInputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "mode": {
+            "enum": [
+              "off",
+              "test",
+              "live"
+            ],
+            "type": "string"
+          },
+          "rules": {
+            "description": "The whole list. It replaces the one stored.",
+            "items": {
+              "$ref": "#/components/schemas/GithubRuleBody"
+            },
+            "maxItems": 50,
+            "type": "array"
+          },
+          "version": {
+            "description": "The version these rules were edited from.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "mode",
+          "version",
+          "rules"
+        ],
+        "type": "object"
+      },
+      "SaveTeamColumnsInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/SaveTeamColumnsInputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "columns": {
+            "description": "The whole list, in order. It replaces the one stored.",
+            "items": {
+              "$ref": "#/components/schemas/TeamColumnBody"
+            },
+            "maxItems": 50,
+            "type": "array"
+          },
+          "version": {
+            "description": "The version these were edited from.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "columns"
+        ],
+        "type": "object"
+      },
       "SavedViewBody": {
         "additionalProperties": false,
         "properties": {
@@ -5073,6 +5549,88 @@
         ],
         "type": "object"
       },
+      "TeamColumnBody": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "Null for a column that is not stored yet. The team's column, not a board's: each board's copy has its own id.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "is_visible": {
+            "description": "Whether the boards show it.",
+            "type": "boolean"
+          },
+          "name": {
+            "description": "The column's own label, not a status name.",
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          },
+          "status_ids": {
+            "description": "The statuses it shows, in the order their tickets are grouped. A status is in at most one column. A ticket dropped in the column takes the first.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 200,
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "is_visible",
+          "status_ids"
+        ],
+        "type": "object"
+      },
+      "TeamColumnsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/TeamColumnsOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "boards": {
+            "description": "How many boards the team has.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "columns": {
+            "description": "In order.",
+            "items": {
+              "$ref": "#/components/schemas/TeamColumnBody"
+            },
+            "type": "array"
+          },
+          "differ": {
+            "description": "How many of them saving these columns unchanged would alter. 0 once saved.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "version": {
+            "description": "Send it back with a PUT. 0: never saved, so each board still has its own columns and these are the oldest board's.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "columns",
+          "boards",
+          "differ"
+        ],
+        "type": "object"
+      },
       "TicketBody": {
         "additionalProperties": false,
         "properties": {
@@ -5454,6 +6012,43 @@
           "updated_by",
           "position",
           "version"
+        ],
+        "type": "object"
+      },
+      "TicketGitHubOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/TicketGitHubOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "ci": {
+            "description": "The one to show for the ticket: that of the newest link that has runs.",
+            "enum": [
+              "none",
+              "running",
+              "passed",
+              "failed",
+              "cancelled"
+            ],
+            "type": "string"
+          },
+          "links": {
+            "description": "Newest first, at most 100.",
+            "items": {
+              "$ref": "#/components/schemas/GithubLinkBody"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "ci",
+          "links"
         ],
         "type": "object"
       },
@@ -7507,7 +8102,7 @@
         "summary": "Delete a column"
       },
       "put": {
-        "description": "Each member is optional and an omitted one is left alone. `is_visible` is stored on the column, which belongs to one board, so hiding it affects that board only. Announced as `board.column.updated`.",
+        "description": "Each member is optional and an omitted one is left alone. `is_visible` is stored on the column, which belongs to one board, so hiding it affects that board only, unless the team's boards share columns. Announced as `board.column.updated`.",
         "operationId": "update-column",
         "parameters": [
           {
@@ -7566,7 +8161,7 @@
     },
     "/api/v1/boards/{id}/columns/{column_id}/statuses": {
       "put": {
-        "description": "The full set for this column; an empty list unmaps every status. A status outside the board's team is a 422 `status_not_found`; one another column of this board holds is a 422 `status_already_mapped`, both at `body.status_ids`. Announced as `board.column.updated`.",
+        "description": "The full set for this column, in order; an empty list unmaps every status. A status outside the board's team is a 422 `status_not_found`; one another column of this board holds is a 422 `status_already_mapped`, both at `body.status_ids`. Announced as `board.column.updated`.",
         "operationId": "set-column-statuses",
         "parameters": [
           {
@@ -9480,7 +10075,7 @@
     },
     "/api/v1/projects/{id}/boards": {
       "post": {
-        "description": "Starts with one column per status the team has, each mapped to its status, like the board a project is created with. Many boards per project; none is privileged. Announced as `board.created`.",
+        "description": "Starts with one column per status the team has, each mapped to its status, like the board a project is created with, or with the team's columns when its boards share them (`/teams/{id}/board-columns`). Many boards per project; none is privileged. Announced as `board.created`.",
         "operationId": "create-board",
         "parameters": [
           {
@@ -10818,6 +11413,232 @@
         "summary": "Rename a team"
       }
     },
+    "/api/v1/teams/{id}/board-columns": {
+      "get": {
+        "operationId": "get-team-board-columns",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeamColumnsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Read the columns every board of a team shares"
+      },
+      "put": {
+        "description": "Takes the whole list, in order. `version` is the one that was read; if the columns have been saved since, the answer is a 409 `team_columns_conflict` and nothing is written. From the first save on, the team's boards share these columns: a new project's board starts with them, and a column edited through `/boards/{id}/columns` changes on every board. Tickets are not touched; one whose status is in no column is on no board. Each board is announced as `board.updated`.",
+        "operationId": "save-team-board-columns",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveTeamColumnsInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeamColumnsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Replace the columns on every board of a team"
+      }
+    },
+    "/api/v1/teams/{id}/github-log": {
+      "get": {
+        "description": "Newest first. What happened before the repository was followed is not in it.",
+        "operationId": "list-github-log",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 50,
+              "format": "int64",
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GithubLogOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "What GitHub activity did, or would have done, to a team's tickets"
+      }
+    },
+    "/api/v1/teams/{id}/github-rules": {
+      "get": {
+        "operationId": "get-github-rules",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GithubRulesOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Read what GitHub activity does to a team's tickets"
+      },
+      "put": {
+        "description": "Takes the whole list, in order. `version` is the one that was read; if the rules have been saved since, the answer is a 409 `github_rules_conflict` and nothing is written. A rule naming an unknown trigger or another team's status is a 422 `github_rule_invalid` at `body.rules[i]`. Applies from the next event on: what was already decided is not decided again.",
+        "operationId": "save-github-rules",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveGitHubRulesInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GithubRulesOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Replace a team's GitHub rules and switch"
+      }
+    },
     "/api/v1/teams/{id}/invite-code": {
       "get": {
         "description": "Session only. For an owner or admin of the team (`my_role` on the team body says which you are). The first read makes the code; later reads return the same one until it is replaced. 403 `not_team_admin` for a member who is neither; 404 `team_not_found` for someone not in the team.",
@@ -11527,6 +12348,46 @@
           }
         },
         "summary": "Unlink a document from a ticket"
+      }
+    },
+    "/api/v1/tickets/{id}/github": {
+      "get": {
+        "description": "Empty when nothing on GitHub names the ticket, or the server follows no repository. Up to a minute behind GitHub. `ticket.github_updated` on the change feed says when to read it again.",
+        "operationId": "get-ticket-github",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketGitHubOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "A ticket's branches, pull requests and commits on GitHub, and their CI"
       }
     },
     "/api/v1/tickets/{id}/move": {
