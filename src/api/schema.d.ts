@@ -1255,6 +1255,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{id}/github": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The pull request and CI to show on each ticket of a project
+         * @description For a board: one read in place of `GET /tickets/{id}/github` for every card. A ticket that is not in it has nothing on GitHub; archived tickets are left out. `ticket.github_updated` on the change feed carries the `project_id` to read again.
+         */
+        get: operations["list-project-github"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/review-requests": {
         parameters: {
             query?: never;
@@ -3216,6 +3236,15 @@ export interface components {
             readonly $schema?: string;
             items: components["schemas"]["GithubLogBody"][];
         };
+        GithubPullBody: {
+            /** @description The pull request's number. */
+            ref: string;
+            /** @description owner/name */
+            repo: string;
+            /** @enum {string} */
+            state: "draft" | "open" | "merged" | "closed";
+            url: string;
+        };
         GithubRuleBody: {
             /** @description Only when the text says it finishes the ticket: fix, close or resolve (any form) and then the id, as in "Fixes LBE-84". */
             closing_only: boolean;
@@ -3291,6 +3320,16 @@ export interface components {
             updated_at: string;
             url: string;
             workflow: string;
+        };
+        GithubSummaryBody: {
+            /**
+             * @description As ci in GET /tickets/{id}/github.
+             * @enum {string}
+             */
+            ci: "none" | "running" | "passed" | "failed" | "cancelled";
+            /** @description The ticket's newest pull request. Absent when it has none. */
+            pull?: components["schemas"]["GithubPullBody"];
+            ticket_id: string;
         };
         GithubTriggerBody: {
             description: string;
@@ -3974,6 +4013,16 @@ export interface components {
             position: number;
             /** @description The status the column holds: the first, in the team's order, when it holds several, and empty when it holds none. */
             status_id: string;
+        };
+        ProjectGitHubOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/v1/schemas/ProjectGitHubOutputBody.json
+             */
+            readonly $schema?: string;
+            /** @description One for each ticket with anything on GitHub, by ticket id. */
+            items: components["schemas"]["GithubSummaryBody"][];
         };
         RegisterInputBody: {
             /**
@@ -7461,6 +7510,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DeletePreviewBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "list-project-github": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectGitHubOutputBody"];
                 };
             };
             /** @description Error */

@@ -2,6 +2,9 @@ import { useLocation, useNavigate } from '@solidjs/router'
 import { createMemo, createSignal, For, Show, untrack } from 'solid-js'
 
 import { can, denial } from '@/features/auth'
+import type { Summary } from '@/features/github/api'
+import { CardStatus } from '@/features/github/CardStatus'
+import { createProjectStatus } from '@/features/github/status'
 import { useScope } from '@/features/shortcuts/registry'
 import { Banner } from '@/components/ui/Banner'
 import { Button } from '@/components/ui/Button'
@@ -114,6 +117,7 @@ export function Board(props: BoardProps) {
 
     const project = () => sync.projects.find((candidate) => candidate.id === props.board.project_id)
     const statuses = () => statusesForProject(props.board.project_id)
+    const github = createProjectStatus(() => props.board.project_id)
 
     // The board's filter is in the address, as the list's whole view is
     // (listView/config.ts), and it is all of a board's view there is: its columns
@@ -442,6 +446,7 @@ export function Board(props: BoardProps) {
                                                 <Card
                                                     ticket={ticket()}
                                                     viewer={props.viewer}
+                                                    github={github.of(ticket().id)}
                                                     showStatus={column().status_ids.length > 1}
                                                     column={column()}
                                                     destinations={shown().filter(accepts)}
@@ -503,6 +508,8 @@ type CardProps = {
     /** The column holds several statuses: say which one this card is in. */
     showStatus: boolean
     lifted: boolean
+    /** Its pull request and CI, when GitHub has any. */
+    github: Summary | undefined
     /** The column the card is in, the columns that take cards, and this column's cards in order. */
     column: BoardColumn
     destinations: BoardColumn[]
@@ -625,6 +632,7 @@ function Card(props: CardProps) {
                 <Show when={props.showStatus && status()}>
                     {(found) => <StatusPill label={found().name} hue={hueFor(found().color)} active={isStarted(found())} />}
                 </Show>
+                <CardStatus status={props.github} />
                 <AssigneeMarker assigneeId={props.ticket.assignee_id} viewer={props.viewer} />
                 <SyncMarker state={ticketSyncState(id())} archive={archiveOnHold(id())} />
             </span>

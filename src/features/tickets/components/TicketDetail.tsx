@@ -45,6 +45,7 @@ import { AttachmentList } from '@/features/attachments/AttachmentList'
 import { imageUploader } from '@/features/attachments/upload'
 import { createAutosave } from '@/features/documents/autosave'
 import { CommentThread } from '@/features/comments/CommentThread'
+import { TicketGithub } from '@/features/github/TicketGithub'
 import { LinkedDocuments } from '@/features/links/LinkedDocuments'
 import { describeFailure } from '../entryFailure'
 import { BLANK_TITLE, descriptionCount, oneLine, overMessage, titleCount } from '../limits'
@@ -773,6 +774,8 @@ function TicketEditor(props: TicketEditorProps) {
                             />
                         )}
                     </Show>
+
+                    <TicketGithub ticketId={props.routeId} />
 
                     <LinkedDocuments ticketId={props.routeId} projectId={project()} disabled={locked()} />
 
