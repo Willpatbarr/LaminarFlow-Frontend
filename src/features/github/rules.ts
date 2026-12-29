@@ -10,7 +10,9 @@ import type { LogEntry, RuleBody } from './api'
 │      newRule · editRule · removeRule · moveRule
 │      problemOf            why a rule cannot act, or undefined
 │      repoError            why a repository is not one
-│      triggerLabel         "Pull request merged"
+│      triggerLabel         "Pull request merged", for the log
+│      whenLabel            "A pull request is merged", for the picker
+│      sentenceOf           the whole rule, as one would say it
 │      outcomeOf            what the log says happened, in words
 */
 
@@ -24,7 +26,7 @@ const LABELS: Record<string, string> = {
     pull_approved: 'Pull request approved',
     pull_merged: 'Pull request merged',
     pull_closed: 'Pull request closed without merging',
-    landed: 'Commit reached the default branch',
+    landed: 'Commit landed on the main branch',
     ci_failed: 'CI failed',
     ci_passed: 'CI passed',
 }
@@ -32,6 +34,45 @@ const LABELS: Record<string, string> = {
 export function triggerLabel(name: string): string {
     const words = name.replaceAll('_', ' ')
     return LABELS[name] ?? words.charAt(0).toUpperCase() + words.slice(1)
+}
+
+const WHEN: Record<string, string> = {
+    branch_pushed: 'A new branch is pushed',
+    pull_opened: 'A pull request is opened',
+    pull_approved: 'A pull request is approved',
+    pull_merged: 'A pull request is merged',
+    pull_closed: 'A pull request is closed without merging',
+    landed: 'A commit lands on the main branch',
+    ci_failed: 'CI fails',
+    ci_passed: 'CI passes',
+}
+
+export const whenLabel = (name: string): string => WHEN[name] ?? triggerLabel(name)
+
+const either = (names: string[]) => (names.length < 2 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} or ${names.at(-1)}`)
+
+/** What the rule does, in one or two sentences. `statuses` in the team's order. Nothing
+ *  while it lacks something: `problemOf` says what. */
+export function sentenceOf(rule: RuleBody, statuses: { id: string; name: string }[]): string | undefined {
+    const to = statuses.findIndex((status) => status.id === rule.to_status_id)
+    if (to < 0) return undefined
+    const target = statuses[to].name
+    const event = whenLabel(rule.trigger)
+    // An event only the server knows has a name and no sentence. "CI" keeps its capitals.
+    const when = WHEN[rule.trigger] ? `When ${event.replace(/^A /, 'a ')}` : `On “${event}”`
+
+    let move = `the ticket moves to ${target}, unless it is already there or further along`
+    if (rule.from === 'any') move = `the ticket moves to ${target} from any status, even a later one`
+    if (rule.from === 'listed') {
+        const from = statuses.map((status, index) => ({ ...status, index })).filter((status) => rule.from_status_ids.includes(status.id))
+        if (from.length === 0) return undefined
+        const back = from.every((status) => status.index > to)
+        move = `the ticket moves ${back ? 'back ' : ''}from ${either(from.map((status) => status.name))} to ${target}`
+    }
+
+    const only = [rule.closing_only && 'if it says “Fixes”, “Closes” or “Resolves” and the ticket ID', rule.repo.trim() && `in ${rule.repo.trim()}`]
+    const limits = only.filter(Boolean).join(', and ')
+    return `${when}, ${move}.${limits ? ` Only ${limits}.` : ''}`
 }
 
 let made = 0
@@ -94,9 +135,9 @@ export function moveRule(drafts: RuleDraft[], key: string, to: number): RuleDraf
 
 export function problemOf(rule: RuleBody, statusIds: string[], triggers: string[]): string | undefined {
     if (!triggers.includes(rule.trigger)) return 'This server does not know this event. Choose another.'
-    if (!rule.to_status_id || !statusIds.includes(rule.to_status_id)) return 'Does nothing until you choose the status it moves tickets to.'
+    if (!rule.to_status_id || !statusIds.includes(rule.to_status_id)) return 'Does nothing yet: choose the status to move the ticket to.'
     if (rule.from === 'listed' && !rule.from_status_ids.some((id) => statusIds.includes(id))) {
-        return 'Does nothing until you choose at least one status it moves tickets from.'
+        return 'Does nothing yet: choose at least one status to move it from.'
     }
     return undefined
 }

@@ -21,10 +21,10 @@ test('GitHub rules are edited in team settings, survive a reload, and say when a
 
     await section.getByRole('button', { name: 'Add rule' }).click()
     const added = rules.last()
-    await added.getByLabel('When').selectOption({ label: 'CI failed' })
-    await added.getByLabel('And the ticket is').selectOption({ label: 'In one of these statuses' })
+    await added.getByLabel('When').selectOption({ label: 'CI fails' })
+    await added.getByLabel('Move the ticket from').selectOption({ label: 'Only statuses I choose' })
     await added.getByRole('checkbox', { name: doneName }).check()
-    await added.getByLabel('Move it to').selectOption({ label: todoName })
+    await added.getByLabel('To', { exact: true }).selectOption({ label: todoName })
     await added.getByText('More conditions').click()
     await added.getByLabel('Only in this repository').fill('me/app')
     await section.getByRole('radio', { name: 'Live' }).click()
@@ -37,7 +37,7 @@ test('GitHub rules are edited in team settings, survive a reload, and say when a
 
     await page.reload()
     await expect(section.getByRole('radio', { name: 'Live' })).toBeChecked()
-    await expect(rules.last().getByLabel('Move it to')).toHaveValue(todo)
+    await expect(rules.last().getByLabel('To', { exact: true })).toHaveValue(todo)
     // Open already, because this rule has one.
     await expect(rules.last().getByLabel('Only in this repository')).toHaveValue('me/app')
     await expect(rules.last().getByLabel('Only in this repository')).toBeVisible()
@@ -47,6 +47,6 @@ test('GitHub rules are edited in team settings, survive a reload, and say when a
     await account.api.DELETE('/api/v1/teams/{id}/statuses/{status_id}', {
         params: { path: { id: world.teamId, status_id: todo }, query: { move_to: doing } },
     } as never)
-    await expect(rules.last().getByLabel('Move it to')).toHaveValue('')
-    await expect(rules.last().getByText('Does nothing until you choose the status')).toBeVisible()
+    await expect(rules.last().getByLabel('To', { exact: true })).toHaveValue('')
+    await expect(rules.last().getByText('Does nothing yet: choose the status')).toBeVisible()
 })

@@ -22,9 +22,11 @@ import {
     removeRule,
     repoError,
     sameRules,
+    sentenceOf,
     toBody,
     toDrafts,
     triggerLabel,
+    whenLabel,
     type RuleDraft,
 } from './rules'
 import './github.css'
@@ -45,17 +47,17 @@ import './github.css'
 
 export const GITHUB_MESSAGES = {
     heading: 'GitHub',
-    help: 'Move tickets when something happens on GitHub. A branch, pull request or commit belongs to a ticket when it has the ticket’s ID.',
+    help: 'Move tickets automatically when something happens on GitHub. To connect work to a ticket, put its ID in the branch name, the pull request title or the first line of the commit message.',
     loading: 'Loading the GitHub rules…',
     offline: "GitHub rules need a connection. Try again when you're online.",
     server: "Couldn't load the GitHub rules. Try again in a moment.",
     modes: {
-        off: 'Off: GitHub activity does nothing to tickets.',
-        test: 'Test: no ticket moves. Recent activity shows what would have happened.',
-        live: 'Live: tickets move.',
+        off: 'Off: GitHub never moves a ticket.',
+        test: 'Test: tickets stay where they are. Recent activity shows what would have moved.',
+        live: 'Live: these rules move tickets.',
     },
     suggested: 'These rules are suggestions based on your statuses. No ticket moves until you save them as Live.',
-    order: 'When several rules fit, only the first one acts.',
+    order: 'Rules are checked from the top. The first one that fits is used and the rest are skipped.',
     none: 'No rules. GitHub activity moves nothing.',
     unsaved: 'You have changes that are not saved.',
     saved: 'GitHub rules saved.',
@@ -73,9 +75,9 @@ const MODES = [
 ] as const
 
 const FROM = [
-    { value: 'earlier', label: 'In an earlier status' },
-    { value: 'listed', label: 'In one of these statuses' },
-    { value: 'any', label: 'In any status' },
+    { value: 'earlier', label: 'Any earlier status' },
+    { value: 'listed', label: 'Only statuses I choose' },
+    { value: 'any', label: 'Any status, even a later one' },
 ]
 
 const MAX_RULES = 50
@@ -324,11 +326,11 @@ function RuleRow(props: RuleRowProps) {
     const ids = () => props.statuses.map((status) => status.id)
     const known = () => props.triggers.map((trigger) => trigger.name)
     const triggers = () => {
-        const options = props.triggers.map((trigger) => ({ value: trigger.name, label: triggerLabel(trigger.name) }))
+        const options = props.triggers.map((trigger) => ({ value: trigger.name, label: whenLabel(trigger.name) }))
         // One this server does not know stays in the list, or the select would show another.
         return known().includes(props.rule.trigger)
             ? options
-            : [{ value: props.rule.trigger, label: triggerLabel(props.rule.trigger) }, ...options]
+            : [{ value: props.rule.trigger, label: whenLabel(props.rule.trigger) }, ...options]
     }
     const target = () => (props.rule.to_status_id && ids().includes(props.rule.to_status_id) ? props.rule.to_status_id : '')
     const targets = () => {
@@ -384,6 +386,10 @@ function RuleRow(props: RuleRowProps) {
                 </Button>
             </div>
 
+            <Show when={problemOf(props.rule, ids(), known())} fallback={<p class="t-body github__sentence">{sentenceOf(props.rule, props.statuses)}</p>}>
+                {(why) => <p class="t-body github__text github__problem">{why()}</p>}
+            </Show>
+
             <div class="github__fields">
                 <Select
                     label="When"
@@ -393,25 +399,24 @@ function RuleRow(props: RuleRowProps) {
                     onChange={(trigger) => props.onEdit({ trigger })}
                 />
                 <Select
-                    label="And the ticket is"
+                    label="Move the ticket from"
                     value={props.rule.from}
                     options={FROM}
                     disabled={props.locked}
                     onChange={(from) => props.onEdit({ from: from as RuleDraft['from'] })}
                 />
                 <Select
-                    label="Move it to"
+                    label="To"
                     value={target()}
                     options={targets()}
                     disabled={props.locked}
                     onChange={(to) => props.onEdit({ to_status_id: to || null })}
                 />
             </div>
-            <p class="t-meta github__text">{props.triggers.find((trigger) => trigger.name === props.rule.trigger)?.description}</p>
 
             <Show when={props.rule.from === 'listed'}>
                 <fieldset class="github__from">
-                    <legend class="t-meta">Statuses it moves tickets from</legend>
+                    <legend class="t-meta">Only move it from</legend>
                     <For each={props.statuses} keyed={(status) => status.id}>
                         {(status) => (
                             <label class="github__check t-body" for={id(status().id)}>
@@ -434,6 +439,10 @@ function RuleRow(props: RuleRowProps) {
                     <DisclosureCaret />
                     More conditions
                 </summary>
+                {/* The server's exact meaning of the event. */}
+                <p class="t-meta github__text github__exact">
+                    {props.triggers.find((trigger) => trigger.name === props.rule.trigger)?.description}
+                </p>
                 <div class="github__more">
                     <label class="github__check t-body" for={id('closing')}>
                         <Checkbox
@@ -456,10 +465,6 @@ function RuleRow(props: RuleRowProps) {
                     </div>
                 </div>
             </details>
-
-            <Show when={problemOf(props.rule, ids(), known())}>
-                {(why) => <p class="t-body github__text github__problem">{why()}</p>}
-            </Show>
         </li>
     )
 }
