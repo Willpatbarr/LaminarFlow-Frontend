@@ -23,6 +23,7 @@ import {
 ├─ out ───────────────────────────────────────────
 │      deleteStatusWithUndo   deletes, then offers "Deleted status “Review”" with Undo
 │      DeletedStatusToast     the toast, mounted once with the app's others
+│      madeOnServer           waits for the server's id of a status just made
 │      columnsShowing · restoredColumns   the board bookkeeping (pure, for tests)
 */
 // A status no open ticket uses is deleted at once (the Swift app does the same), so
@@ -60,8 +61,7 @@ export function columnsShowing(statusId: string, boards: Board[]): Map<string, S
 
 /**
  * A board's columns once Undo has made the status again as `statusId`. The server put
- * the new status in a column of its own choosing (LAM-202: the first of its category, or
- * a new column named after it), so it is taken out everywhere, and it goes back into the
+ * the new status in a column of its own choosing (LAM-202: the first), so it is taken out everywhere, and it goes back into the
  * columns that showed the old one (`wanted`). `goneId`, the deleted status, is taken out
  * too, in case the feed that unmapped it has not arrived. A column that was not there
  * before and held only the new status is not kept: its id is in `drop`.
@@ -137,7 +137,7 @@ async function withdrawDelete(statusId: string): Promise<'withdrawn' | 'applied'
 
 /** The status made again, by the id the server gave it; null when the server has not
  *  taken it (refused, or no answer in time). */
-async function madeOnServer(tempId: string): Promise<string | null> {
+export async function madeOnServer(tempId: string): Promise<string | null> {
     const started = Date.now()
     for (;;) {
         const id = resolveId(tempId)

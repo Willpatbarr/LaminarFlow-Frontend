@@ -739,13 +739,15 @@ function ColumnMenu(props: ColumnMenuProps) {
                         Shows: {shownNames(props.column, statuses()).join(', ') || 'no statuses'}
                     </p>
                     <fieldset class="board__statuses">
-                        <legend class="t-meta">Statuses shown in this column</legend>
+                        <legend class="t-meta">Statuses shown in this column. Tick another to move it here.</legend>
                         <For each={statuses()} keyed={(status) => status.id}>
                             {(status) => (
                                 <label class="board__status t-body" for={`board-status-${props.column.id}-${status().id}`}>
                                     <Checkbox
                                         id={`board-status-${props.column.id}-${status().id}`}
                                         checked={props.column.status_ids.includes(status().id)}
+                                        // Every status is in a column: it leaves this one by going to another.
+                                        disabled={props.column.status_ids.includes(status().id)}
                                         onChange={(event) =>
                                             save(withStatusIn(props.board.columns, props.column.id, status().id, event.currentTarget.checked))
                                         }

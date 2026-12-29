@@ -1,4 +1,4 @@
-import { cleanup, screen, waitFor, within } from '@solidjs/testing-library'
+import { cleanup, render, screen, waitFor, within } from '@solidjs/testing-library'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -10,10 +10,10 @@ import { bodyOf, ok, problem } from '@/testing/fetch'
 import { ALL_PERMISSIONS } from '@/testing/permissions'
 
 import { columnsShowing, deletedToast, restoredColumns } from './DeletedStatusToast'
-import { defaultMoveTarget, reorderedIds } from './StatusEditor'
+import { defaultMoveTarget, reorderedIds, StatusEditor } from './StatusEditor'
 
-// The editor on its team-settings page, against the real store and engine with
-// only fetch stubbed.
+// The editor (the board's column menu opens it), against the real store and engine
+// with only fetch stubbed.
 let disconnect: () => void
 
 beforeEach(() => {
@@ -26,7 +26,6 @@ afterEach(async () => {
     vi.unstubAllGlobals()
 })
 
-const SETTINGS = `/teams/${TEAM.id}/settings`
 const BASE = `/api/v1/teams/${TEAM.id}/statuses`
 
 // The change feed's word that a board's columns changed; it carries the whole board.
@@ -38,6 +37,12 @@ const boardFrame = (board: typeof BOARD) => ({
     board_id: board.id,
     board,
 })
+
+/** The app on a page without the editor, and the editor beside it. */
+async function openEditor(...rest: [Parameters<typeof openApp>[1], Parameters<typeof openApp>[2]?]) {
+    await openApp(`/teams/${TEAM.id}`, ...rest)
+    render(() => <StatusEditor teamId={TEAM.id} />)
+}
 
 const rows = () => within(screen.getByRole('list', { name: 'Status order' })).getAllByRole('listitem')
 const nameOf = (row: HTMLElement) => (within(row).getByRole('textbox') as HTMLInputElement).value
@@ -99,20 +104,15 @@ describe('defaultMoveTarget', () => {
     })
 })
 
-it('lists the team\'s statuses in order on the settings page, reachable from the team page', async () => {
-    await openApp(`/teams/${TEAM.id}`, listRoutes())
-    expect(await screen.findByRole('link', { name: 'Team settings' })).toHaveAttribute('href', SETTINGS)
-
-    const history = await openApp(SETTINGS, listRoutes())
-    expect(history.get()).toBe(SETTINGS)
-    expect(await screen.findByRole('heading', { name: 'Team settings' })).toBeInTheDocument()
+it('lists the team\'s statuses in order', async () => {
+    await openEditor(listRoutes())
     await waitFor(() => expect(rows().map(nameOf)).toEqual(['To Do', 'In Progress', 'Done']))
 })
 
 it('renames a status when the field is left, and sends the new name', async () => {
     const user = userEvent.setup()
     let body: unknown
-    await openApp(SETTINGS, {
+    await openEditor({
         ...listRoutes(),
         [`PUT ${BASE}/s-todo`]: async (request) => {
             body = await bodyOf(request)
@@ -138,7 +138,7 @@ describe('a rename and the board columns (LFW-64)', () => {
         const columnBodies: unknown[] = []
         let renamed = false
         let server = board
-        await openApp(SETTINGS, {
+        await openEditor({
             ...listRoutes([ticket({ id: 't-1', status_id: 's-doing' })], [], [board]),
             [`PUT ${BASE}/s-done`]: () => {
                 renamed = true
@@ -185,7 +185,7 @@ describe('a rename and the board columns (LFW-64)', () => {
 it('moves a status down with its button, as one reorder of the whole team', async () => {
     const user = userEvent.setup()
     let order: unknown
-    await openApp(SETTINGS, {
+    await openEditor({
         ...listRoutes(),
         [`POST ${BASE}/reorder`]: async (request) => {
             order = ((await bodyOf(request)) as { status_ids: string[] }).status_ids
@@ -203,7 +203,7 @@ it('moves a status down with its button, as one reorder of the whole team', asyn
 it('adds a status at the end', async () => {
     const user = userEvent.setup()
     let body: unknown
-    await openApp(SETTINGS, {
+    await openEditor({
         ...listRoutes(),
         [`POST ${BASE}`]: async (request) => {
             body = await bodyOf(request)
@@ -224,7 +224,7 @@ describe('colour', () => {
     it('shows the hue the status is drawn in and sends the chosen hue name', async () => {
         const user = userEvent.setup()
         let body: unknown
-        await openApp(SETTINGS, {
+        await openEditor({
             ...listRoutes(),
             [`PUT ${BASE}/s-todo`]: async (request) => {
                 body = await bodyOf(request)
@@ -241,7 +241,7 @@ describe('colour', () => {
     })
 
     it('is disabled with a tooltip without team:write', async () => {
-        await openApp(SETTINGS, listRoutes(), { ...ME_BODY, permissions: ALL_PERMISSIONS.filter((p) => p !== 'team:write') })
+        await openEditor(listRoutes(), { ...ME_BODY, permissions: ALL_PERMISSIONS.filter((p) => p !== 'team:write') })
         const select = await screen.findByLabelText('Colour of To Do')
         expect(select).toBeDisabled()
         expect(select.closest('.status-editor__colour')).toHaveAttribute('title', "You don't have permission to recolour statuses.")
@@ -253,7 +253,7 @@ describe('category', () => {
     it('shows each status\'s category and sends the chosen one', async () => {
         const user = userEvent.setup()
         let body: unknown
-        await openApp(SETTINGS, {
+        await openEditor({
             ...listRoutes(),
             [`PUT ${BASE}/s-todo`]: async (request) => {
                 body = await bodyOf(request)
@@ -272,7 +272,7 @@ describe('category', () => {
     })
 
     it('is disabled with a tooltip without team:write', async () => {
-        await openApp(SETTINGS, listRoutes(), { ...ME_BODY, permissions: ALL_PERMISSIONS.filter((p) => p !== 'team:write') })
+        await openEditor(listRoutes(), { ...ME_BODY, permissions: ALL_PERMISSIONS.filter((p) => p !== 'team:write') })
         const select = await screen.findByLabelText('Category of To Do')
         expect(select).toBeDisabled()
         expect(select.closest('.status-editor__colour')).toHaveAttribute('title', "You don't have permission to change status categories.")
@@ -283,7 +283,7 @@ describe('delete', () => {
     it('asks where the tickets go when some use the status, and sends move_to', async () => {
         const user = userEvent.setup()
         let query = ''
-        await openApp(SETTINGS, {
+        await openEditor({
             ...listRoutes([ticket({ id: 't-1', status_id: 's-doing' }), ticket({ id: 't-2', status_id: 's-doing' })]),
             [`DELETE ${BASE}/s-doing`]: (request) => {
                 query = new URL(request.url).search
@@ -304,7 +304,7 @@ describe('delete', () => {
 
     it('names the board column the moved tickets land in (LAM-202)', async () => {
         const user = userEvent.setup()
-        await openApp(SETTINGS, listRoutes([ticket({ id: 't-1', status_id: 's-doing' })], [], [BOARD]))
+        await openEditor(listRoutes([ticket({ id: 't-1', status_id: 's-doing' })], [], [BOARD]))
         await screen.findByLabelText('Name of In Progress')
 
         await user.click(screen.getByRole('button', { name: 'Delete In Progress' }))
@@ -317,7 +317,7 @@ describe('delete', () => {
         const user = userEvent.setup()
         const review = { id: 's-review', name: 'In Review', color: '#a855f7', position: 4, category: 'in_progress' }
         const base = listRoutes([ticket({ id: 't-1', status_id: 's-doing' })], [], [BOARD])
-        await openApp(SETTINGS, {
+        await openEditor({
             ...base,
             'POST /api/v1/teams/list': () => page([{ ...TEAM, statuses: [...TEAM.statuses, review] }]),
         })
@@ -344,7 +344,7 @@ describe('delete', () => {
         const added = { id: 'c-added', board_id: 'b-1', name: 'Done', position: 4, is_visible: true, status_ids: ['s-done-2'] }
         const afterCreate = { ...afterDelete, columns: [...afterDelete.columns, added] }
         let onServer = BOARD
-        await openApp(SETTINGS, {
+        await openEditor({
             ...listRoutes([], [], [BOARD]),
             [`DELETE ${BASE}/s-done`]: (request) => {
                 deleteQuery = new URL(request.url).search
@@ -428,7 +428,7 @@ describe('delete', () => {
     it('withdraws a delete still waiting offline: the same status comes back and nothing is sent (LKIT-34)', async () => {
         const user = userEvent.setup()
         const { routes, calls } = undoServer()
-        await openApp(SETTINGS, routes)
+        await openEditor(routes)
         await screen.findByLabelText('Name of Done')
         const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
 
@@ -450,7 +450,7 @@ describe('delete', () => {
     it('withdraws a delete the server refused, instead of making a second status (LKIT-34)', async () => {
         const user = userEvent.setup()
         const { routes, calls } = undoServer({ refuseDelete: true })
-        await openApp(SETTINGS, routes)
+        await openEditor(routes)
         await screen.findByLabelText('Name of Done')
 
         await user.click(screen.getByRole('button', { name: 'Delete Done' }))
@@ -465,7 +465,7 @@ describe('delete', () => {
     it('says so when the status made again is refused, instead of stopping quietly (LKIT-34)', async () => {
         const user = userEvent.setup()
         const { routes, calls } = undoServer({ refuseCreate: true })
-        await openApp(SETTINGS, routes)
+        await openEditor(routes)
         await screen.findByLabelText('Name of Done')
 
         await user.click(screen.getByRole('button', { name: 'Delete Done' }))
@@ -480,7 +480,7 @@ describe('delete', () => {
     it('reads the board from the server after making the status again, without waiting for the feed (LKIT-34)', async () => {
         const user = userEvent.setup()
         const { routes, calls } = undoServer()
-        await openApp(SETTINGS, routes)
+        await openEditor(routes)
         await screen.findByLabelText('Name of Done')
 
         await user.click(screen.getByRole('button', { name: 'Delete Done' }))
@@ -498,7 +498,7 @@ describe('delete', () => {
         const { routes, calls } = undoServer()
         const otherBoard = { ...BOARD, id: 'b-2', project_id: 'p-2', name: 'Site board', columns: [] }
         const asked: string[] = []
-        await openApp(SETTINGS, {
+        await openEditor({
             ...routes,
             'POST /api/v1/teams/list': () => page([TEAM, { ...TEAM, id: 'team-2', name: 'Design', statuses: [] }]),
             'POST /api/v1/projects/list': () => page([PROJECT, { ...PROJECT, id: 'p-2', team_id: 'team-2', name: 'Site', key: 'SIT' }]),
@@ -531,7 +531,7 @@ describe('delete', () => {
         // Someone deleted the emptied Done column before the Undo.
         const without = { ...BOARD, columns: [...BOARD.columns.filter((column) => column.id !== 'c-done'), { id: 'c-added', board_id: 'b-1', name: 'Done', position: 4, is_visible: true, status_ids: ['s-done-2'] }] }
         const { routes, calls } = undoServer({ afterCreate: without })
-        await openApp(SETTINGS, routes)
+        await openEditor(routes)
         await screen.findByLabelText('Name of Done')
 
         await user.click(screen.getByRole('button', { name: 'Delete Done' }))
@@ -547,12 +547,12 @@ describe('delete', () => {
 
     it('asks first before the server\'s lists have come in, when the tickets held may not be all (LKIT-34)', async () => {
         const user = userEvent.setup()
-        await openApp(SETTINGS, listRoutes([]))
+        await openEditor(listRoutes([]))
         await screen.findByLabelText('Name of Done')
         // A warm start: what is on this device shows, and the lists are still on the wire.
         await stopSync()
         cleanup()
-        await openApp(SETTINGS, { ...listRoutes([]), 'POST /api/v1/tickets/list': () => new Promise<Response>(() => {}) })
+        await openEditor({ ...listRoutes([]), 'POST /api/v1/tickets/list': () => new Promise<Response>(() => {}) })
         await screen.findByLabelText('Name of Done')
         expect(sync.hydrated).toBe(false)
 
@@ -562,7 +562,7 @@ describe('delete', () => {
 
     it('still asks before deleting a status open tickets use', async () => {
         const user = userEvent.setup()
-        await openApp(SETTINGS, listRoutes([ticket({ id: 't-1', status_id: 's-done' })]))
+        await openEditor(listRoutes([ticket({ id: 't-1', status_id: 's-done' })]))
         await screen.findByLabelText('Name of Done')
 
         await user.click(screen.getByRole('button', { name: 'Delete Done' }))
@@ -582,7 +582,7 @@ describe('delete', () => {
             queries.push(new URL(request.url).search)
             return new Response(null, { status: 204 })
         }
-        await openApp(SETTINGS, {
+        await openEditor({
             ...listRoutes([]),
             [`DELETE ${BASE}/s-todo`]: gone,
             [`DELETE ${BASE}/s-done`]: gone,
@@ -609,7 +609,7 @@ describe('delete', () => {
 
     it('moves the focus to the new status field when the last status goes (LFW-111)', async () => {
         const user = userEvent.setup()
-        await openApp(SETTINGS, {
+        await openEditor({
             ...listRoutes([]),
             'POST /api/v1/teams/list': () => page([{ ...TEAM, statuses: [TEAM.statuses[0]] }]),
             [`DELETE ${BASE}/s-todo`]: () => new Response(null, { status: 204 }),
@@ -640,7 +640,7 @@ describe('on a phone', () => {
         phone()
         const user = userEvent.setup()
         let order: unknown
-        await openApp(SETTINGS, {
+        await openEditor({
             ...listRoutes(),
             [`POST ${BASE}/reorder`]: async (request) => {
                 order = ((await bodyOf(request)) as { status_ids: string[] }).status_ids
@@ -662,7 +662,7 @@ describe('on a phone', () => {
     it('deletes an unused status from the menu at once, and gives the focus to the next row\'s menu (LFW-111)', async () => {
         phone()
         const user = userEvent.setup()
-        await openApp(SETTINGS, { ...listRoutes([]), [`DELETE ${BASE}/s-todo`]: () => new Response(null, { status: 204 }) })
+        await openEditor({ ...listRoutes([]), [`DELETE ${BASE}/s-todo`]: () => new Response(null, { status: 204 }) })
         await screen.findByLabelText('Name of To Do')
 
         await user.click(screen.getByRole('button', { name: 'Actions for To Do' }))
@@ -677,7 +677,7 @@ describe('on a phone', () => {
         phone()
         const user = userEvent.setup()
         let body: unknown
-        await openApp(SETTINGS, {
+        await openEditor({
             ...listRoutes(),
             [`PUT ${BASE}/s-todo`]: async (request) => {
                 body = await bodyOf(request)
@@ -700,7 +700,7 @@ describe('on a phone', () => {
         phone()
         const user = userEvent.setup()
         let body: unknown
-        await openApp(SETTINGS, {
+        await openEditor({
             ...listRoutes(),
             [`PUT ${BASE}/s-todo`]: async (request) => {
                 body = await bodyOf(request)
@@ -718,8 +718,8 @@ describe('on a phone', () => {
 
     it('starts the Labels section folded, with its count', async () => {
         phone()
-        await openApp(SETTINGS, listRoutes())
-        await screen.findByLabelText('Name of To Do')
+        await openApp(`/teams/${TEAM.id}/settings`, listRoutes())
+        await screen.findByRole('heading', { name: 'Team settings' })
         const summary = screen.getByRole('heading', { name: 'Labels' }).closest('summary')!
         expect(summary).toHaveTextContent(/Labels\s*\(\d+\)/)
         expect(summary.closest('details')).not.toHaveAttribute('open')

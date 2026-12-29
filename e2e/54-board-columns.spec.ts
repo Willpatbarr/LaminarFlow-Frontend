@@ -15,21 +15,30 @@ test('columns edited in team settings reach every board, group its cards, and ho
 
     await page.goto(`/teams/${world.teamId}/settings`)
     await connectionIs(page, 'Connected')
-    const section = page.getByRole('region', { name: 'Board columns' })
+    const section = page.getByRole('region', { name: 'Board columns and statuses' })
+    const card = (name: string) => section.getByRole('button', { name: `Edit status ${name}` })
+    const menu = async (column: string, item: string) => {
+        await section.getByRole('button', { name: `Actions for column ${column}` }).click()
+        await page.getByRole('menuitem', { name: item }).click()
+    }
 
     // Done goes into the middle column, above the status that was there, by dragging.
-    const row = (name: string) => section.getByRole('listitem').filter({ has: page.getByLabel(`Column for ${name}`) }).last()
-    await row(doneName).locator('.status-editor__handle').dragTo(row(doingName))
-    await expect(section.getByRole('list', { name: `Statuses in ${doingName}` }).getByRole('combobox')).toHaveCount(2)
-    await section.getByRole('button', { name: `Delete column ${doneName}` }).click()
-    await section.getByLabel('Name of column 2').fill('Under way')
-    await section.getByRole('button', { name: 'Save columns' }).click()
-    await expect(section.getByText('Columns saved.')).toBeVisible()
+    await card(doneName).dragTo(card(doingName))
+    await expect(section.getByRole('list', { name: `Statuses in ${doingName}` }).getByRole('button')).toHaveText([new RegExp(`^${doneName}`), new RegExp(`^${doingName}`)])
+    await expect(section.getByText('Saved.')).toBeVisible()
+    await menu(doneName, 'Delete')
+    await menu(doingName, 'Rename…')
+    await page.getByRole('dialog').getByLabel('Column name').fill('Under way')
+    await page.getByRole('dialog').getByRole('button', { name: 'Rename' }).click()
+    await expect(section.getByRole('heading', { name: 'Under way' })).toBeVisible()
+    await expect(section.getByText('Saved.')).toBeVisible()
 
     // Every board of the team, the second project's too.
     const { data: projects } = await account.api.POST('/api/v1/projects/list', { body: {} })
     const mine = projects!.items!.filter((project) => project.team_id === world.teamId)
     expect(mine.length).toBe(2)
+    const saved = async () => (await account.api.GET('/api/v1/teams/{id}/board-columns', { params: { path: { id: world.teamId } } })).data!.columns.map((column) => column.name)
+    await expect.poll(saved).toEqual([todoName, 'Under way'])
     let boardId = ''
     for (const project of mine) {
         const { data } = await account.api.POST('/api/v1/boards/list', { body: { project_id: project.id } })

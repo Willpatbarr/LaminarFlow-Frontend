@@ -265,7 +265,7 @@ describe('the invite code on team settings', () => {
             },
         })
         expect(await screen.findByRole('heading', { name: 'Team settings' })).toBeInTheDocument()
-        await screen.findByRole('heading', { name: 'Statuses' })
+        await screen.findByRole('heading', { name: 'Board columns and statuses' })
         expect(screen.queryByRole('region', { name: 'Invite code' })).toBeNull()
         expect(reads).toBe(0)
     })
@@ -283,7 +283,7 @@ describe('the invite code on team settings', () => {
             reads += 1
             return problem(403, 'not_team_admin')
         })
-        await screen.findByRole('heading', { name: 'Statuses' })
+        await screen.findByRole('heading', { name: 'Board columns and statuses' })
         await waitFor(() => expect(reads).toBe(1))
         await new Promise((resolve) => setTimeout(resolve, 20))
         expect(screen.queryByRole('region', { name: 'Invite code' })).toBeNull()

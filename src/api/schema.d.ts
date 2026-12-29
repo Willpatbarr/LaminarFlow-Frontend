@@ -578,7 +578,7 @@ export interface paths {
         post?: never;
         /**
          * Delete a column
-         * @description Its statuses are unmapped. Tickets are not touched. Announced as `board.updated`, carrying the board without the column.
+         * @description Its statuses go to the end of the first column left that is not hidden, so none is left without one. Tickets are not touched. Announced as `board.updated`, carrying the board without the column.
          */
         delete: operations["delete-column"];
         options?: never;
@@ -1715,7 +1715,7 @@ export interface paths {
         get: operations["get-team-board-columns"];
         /**
          * Replace the columns on every board of a team
-         * @description Takes the whole list, in order. `version` is the one that was read; if the columns have been saved since, the answer is a 409 `team_columns_conflict` and nothing is written. From the first save on, the team's boards share these columns: a new project's board starts with them, and a column edited through `/boards/{id}/columns` changes on every board. Tickets are not touched; one whose status is in no column is on no board. Each board is announced as `board.updated`.
+         * @description Takes the whole list, in order. `version` is the one that was read; if the columns have been saved since, the answer is a 409 `team_columns_conflict` and nothing is written. From the first save on, the team's boards share these columns: a new project's board starts with them, and a column edited through `/boards/{id}/columns` changes on every board. Tickets are not touched. Every status is in a column: one the list leaves out goes at the end of the first column that is not hidden. The team's statuses take the order they have here, column by column. Each status whose place changed is announced as `status.updated`, then each board as `board.updated`.
          */
         put: operations["save-team-board-columns"];
         post?: never;
@@ -1817,7 +1817,7 @@ export interface paths {
         put?: never;
         /**
          * Add a status to a team
-         * @description No status is sacred, so there is no special case and no 409: name and position are not unique. On every board of the team the new status joins the first column that holds a status of the same category, or, when none does, a new column appended to the board and named after the status; stored column names are never changed. Each column written is announced as `board.column.updated`.
+         * @description No status is sacred, so there is no special case and no 409: name and position are not unique. On every board of the team the new status goes at the end of the first column that is not hidden, whatever its category; a board with no columns gets one named after the status. Stored column names are never changed. Each column written is announced as `board.column.updated`.
          */
         post: operations["create-status"];
         delete?: never;

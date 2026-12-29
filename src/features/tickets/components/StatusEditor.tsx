@@ -35,9 +35,11 @@ import './StatusEditor.css'
 ├─ out ───────────────────────────────────────────
 │      StatusEditor   <StatusEditor teamId={…} />  - a self-contained section
 │      reorderedIds   the ids after moving one to a new place (pure, for tests)
+│      CATEGORIES · deletion · DeleteStatusDialog · StatusProblem
+│                     shared with team settings, where statuses are cards in their columns
 ├─ example ───────────────────────────────────────
-│      team settings renders it as the page; the board's column menu (LAM-107)
-│      renders it in a Modal: <Modal title="Statuses"><StatusEditor teamId={…} /></Modal>
+│      the board's column menu (LAM-107) renders it in a Modal:
+│      <Modal title="Statuses"><StatusEditor teamId={…} /></Modal>
 */
 // Every change goes through the sync engine's `status` entity, so it shows at
 // once, works offline and is sent in order with everything else. The editor
@@ -50,7 +52,7 @@ import './StatusEditor.css'
 // reorder (see entities/status.ts). Drag the handle, or use the Move buttons -
 // dragging has no keyboard form of its own.
 
-const CATEGORIES = [
+export const CATEGORIES = [
     { value: 'not_started', label: 'Not started' },
     { value: 'in_progress', label: 'In progress' },
     { value: 'done', label: 'Done' },
@@ -70,6 +72,19 @@ export function reorderedIds(ids: string[], id: string, to: number): string[] {
  */
 export function defaultMoveTarget(deleted: Pick<Status, 'category'>, choices: Pick<Status, 'id' | 'category'>[]): string {
     return (choices.find((choice) => choice.category === deleted.category) ?? choices[0])?.id ?? ''
+}
+
+/**
+ * What deleting a status takes. `choices` are where its tickets may go and `count` how many
+ * open ones use it. `atOnce`: nothing open does, so it goes without a question and with an
+ * Undo toast (LKIT-34); archived tickets in it go where a person would most likely have sent
+ * them (`moveTo`). In use, the team's last status, or before the server's lists have come in
+ * (the tickets held may not be all of them yet): ask first.
+ */
+export function deletion(status: Status): { choices: Status[]; count: number; atOnce: boolean; moveTo: string | null } {
+    const choices = statusesForTeam(status.team_id).filter((other) => other.id !== status.id && !isTempId(other.id))
+    const count = sync.tickets.filter((ticket) => ticket.status_id === status.id).length
+    return { choices, count, atOnce: sync.hydrated && count === 0 && choices.length > 0, moveTo: defaultMoveTarget(status, choices) || null }
 }
 
 // A row's control that opens the delete: its Delete button, or its ⋯ menu on a phone.
@@ -96,8 +111,6 @@ export function StatusEditor(props: StatusEditorProps) {
         }
     }
 
-    const using = (id: string) => sync.tickets.filter((ticket) => ticket.status_id === id).length
-
     const [announcement, setAnnouncement] = createSignal('')
     let list: HTMLUListElement | undefined
 
@@ -117,13 +130,9 @@ export function StatusEditor(props: StatusEditorProps) {
         next?.focus()
     }
 
-    // Nothing open uses it: deleted at once, with an Undo toast (LKIT-34). Archived
-    // tickets in it go where a person would most likely have sent them. In use, the
-    // team's last status, or before the server's lists have come in (the tickets held
-    // may not be all of them yet): the dialog asks first.
     function askDelete(status: Status) {
-        const choices = statuses().filter((other) => other.id !== status.id && !isTempId(other.id))
-        if (sync.hydrated && using(status.id) === 0 && choices.length > 0) void confirmDelete(status, defaultMoveTarget(status, choices) || null, true)
+        const { atOnce, moveTo } = deletion(status)
+        if (atOnce) void confirmDelete(status, moveTo, true)
         else setDeleting(status)
     }
 
@@ -165,11 +174,8 @@ export function StatusEditor(props: StatusEditorProps) {
 
             <Show when={deleting()} keyed>
                 {(status) => (
-                    <DeleteDialog
+                    <DeleteStatusDialog
                         status={status}
-                        choices={statuses().filter((other) => other.id !== status.id && !isTempId(other.id))}
-                        count={using(status.id)}
-                        teamId={props.teamId}
                         onConfirm={(moveTo) => void confirmDelete(status, moveTo)}
                         onClose={() => setDeleting(null)}
                     />
@@ -210,7 +216,6 @@ function StatusRow(props: StatusRowProps) {
     // The text being typed, or null while the row shows the saved name.
     const [draft, setDraft] = createSignal<string | null>(null)
     const narrow = useNarrowScreen()
-    const head = () => statusHead(props.status.id)
     const moveDenied = () => denial('team:write', 'change statuses')
     const name = () => draft() ?? props.status.name
     // The hue of the row; an older hex shows as the hue it is drawn in.
@@ -361,18 +366,26 @@ function StatusRow(props: StatusRowProps) {
                     </Button>
                 </span>
             </Show>
-            <Show when={head()?.state === 'failed' && head()} keyed>
-                {(entry) => (
-                    <p class="status-editor__problem t-meta" role="alert">
-                        {entry.kind === 'archive' ? 'Not deleted' : 'Not saved'}:{' '}
-                        {entry.error?.errors[0]?.message ?? 'the server refused this change.'}{' '}
-                        <button type="button" class="status-editor__link" onClick={() => void discard(entry.id)}>
-                            Undo this change
-                        </button>
-                    </p>
-                )}
-            </Show>
+            <StatusProblem statusId={props.status.id} />
         </li>
+    )
+}
+
+/** Why the server refused the last change to a status, with a way to take it back. */
+export function StatusProblem(props: { statusId: string }) {
+    const head = () => statusHead(props.statusId)
+    return (
+        <Show when={head()?.state === 'failed' && head()} keyed>
+            {(entry) => (
+                <p class="status-editor__problem t-meta" role="alert">
+                    {entry.kind === 'archive' ? 'Not deleted' : 'Not saved'}:{' '}
+                    {entry.error?.errors[0]?.message ?? 'the server refused this change.'}{' '}
+                    <button type="button" class="status-editor__link" onClick={() => void discard(entry.id)}>
+                        Undo this change
+                    </button>
+                </p>
+            )}
+        </Show>
     )
 }
 
@@ -414,10 +427,6 @@ function NewStatus(props: { teamId: string; next: () => number }) {
 
 type DeleteDialogProps = {
     status: Status
-    /** The team's other statuses: where the tickets may go. */
-    choices: Status[]
-    count: number
-    teamId: string
     /** Called with the status the tickets move to, or null when there is none. */
     onConfirm: (moveTo: string | null) => void
     onClose: () => void
@@ -439,14 +448,16 @@ function landings(statusId: string, targetId: string, teamId: string): string[] 
     })
 }
 
-function DeleteDialog(props: DeleteDialogProps) {
-    const [target, setTarget] = createSignal(untrack(() => defaultMoveTarget(props.status, props.choices)))
-    const none = () => props.choices.length === 0
+export function DeleteStatusDialog(props: DeleteDialogProps) {
+    const choices = () => deletion(props.status).choices
+    const count = () => deletion(props.status).count
+    const [target, setTarget] = createSignal(untrack(() => defaultMoveTarget(props.status, choices())))
+    const none = () => choices().length === 0
     // The server refuses a delete that would strand archived tickets, so they move too.
     const uses = () =>
-        props.count === 0
+        count() === 0
             ? 'No open ticket uses this status. Archived tickets that do move to the status you pick.'
-            : `${props.count} ${props.count === 1 ? 'ticket uses' : 'tickets use'} this status. They move to the status you pick.`
+            : `${count()} ${count() === 1 ? 'ticket uses' : 'tickets use'} this status. They move to the status you pick.`
     return (
         <Modal
             title={`Delete “${props.status.name}”`}
@@ -464,12 +475,12 @@ function DeleteDialog(props: DeleteDialogProps) {
                 <Select
                     label="Move tickets to"
                     value={target()}
-                    options={props.choices.map((choice) => ({ value: choice.id, label: choice.name }))}
+                    options={choices().map((choice) => ({ value: choice.id, label: choice.name }))}
                     onChange={setTarget}
                 />
-                <Show when={target() && landings(props.status.id, target(), props.teamId).length > 0}>
+                <Show when={target() && landings(props.status.id, target(), props.status.team_id).length > 0}>
                     <ul class="status-editor__landing t-meta" aria-label="Where the tickets land on the board">
-                        <For each={landings(props.status.id, target(), props.teamId)}>{(line) => <li>{line}</li>}</For>
+                        <For each={landings(props.status.id, target(), props.status.team_id)}>{(line) => <li>{line}</li>}</For>
                     </ul>
                 </Show>
             </Show>

@@ -1,23 +1,22 @@
 import { createEffect, createMemo, createSignal, For, onCleanup, Show, untrack } from 'solid-js'
 
 import { Button } from '@/components/ui/Button'
-import { Checkbox } from '@/components/ui/Checkbox'
 import { Icon } from '@/components/ui/icons/Icon'
-import { Input } from '@/components/ui/Input'
-import { MoveButtons } from '@/components/ui/MoveButtons'
-import { Select } from '@/components/ui/Select'
-import { StatusPill } from '@/components/ui/StatusPill'
+import { RowMenu, RowMenuItem } from '@/components/ui/RowMenu'
 import { can, denial } from '@/features/auth'
-import { nameCount, overMessage } from '@/features/tickets/limits'
+import { CATEGORIES, DeleteStatusDialog, deletion, StatusProblem } from '@/features/tickets/components/StatusEditor'
+import { deleteStatusWithUndo, madeOnServer } from '@/features/tickets/components/DeletedStatusToast'
 import { hueFor, isStarted } from '@/features/tickets/statusLook'
-import { isTempId, statusesForTeam, sync, type Status } from '@/sync'
+import { createStatus, deleteStatus, isTempId, statusesForTeam, sync, updateStatus, type Status } from '@/sync'
 
-import { readTeamColumns, saveTeamColumns, type ColumnsResult } from './api'
+import { readTeamColumns, saveTeamColumns, type TeamColumns } from './api'
+import { ColumnDialog, DeleteColumnDialog, StatusDialog, type StatusChoice } from './BoardColumnsDialogs'
 import {
     addColumn,
+    firstColumn,
     moveColumn,
+    newKey,
     placeStatus,
-    rebase,
     removeColumn,
     renameColumn,
     sameColumns,
@@ -31,110 +30,179 @@ import './teams.css'
 
 /*
 ┌─ teams ─────────────────────────────────────────
-│  team settings' "Board columns": the columns every board of the team has, and
-│  the statuses in each, in order
+│  team settings' board: the columns every board of the team has, drawn as one,
+│  with a card in each for the statuses it holds
 ├─ out ───────────────────────────────────────────
 │      BoardColumnsSection   <BoardColumnsSection teamId />
 │      COLUMN_MESSAGES       every sentence, for the Mac app to match
 */
-// Unlike the sections around it, nothing here is sent until Save. A save changes every
-// board of the team, and taking a column apart passes through states nobody wants on
-// their screen. It is one call with the whole list (ADR 0012), so it needs a connection
-// and does not go through the outbox.
+// Each change is saved as it is made, like the rest of team settings. Columns are one call
+// with the whole list and a version (ADR 0012), so they need a connection and do not go
+// through the outbox; a status's name, colour and type do, as everywhere else.
 //
-// The list is read again whenever the team's boards or statuses change under it. Edits in
-// progress are carried over when they can be (`rebase`), and otherwise the person chooses.
+// A change is kept as what it does to a list of columns, not as the list it made. So when
+// someone else saved first, it is made again on theirs and sent again.
+//
+// Every status is always in a column. The server puts a new one in the first that is not
+// hidden, and one this device has that no column holds yet is drawn there meanwhile.
 
 export const COLUMN_MESSAGES = {
-    heading: 'Board columns',
-    help: 'Every board in this team has these columns. Tickets are grouped by status, in the order the statuses have here. A ticket moved to a column gets its first status.',
+    heading: 'Board columns and statuses',
+    help: 'Every board in this team has these columns. Drag a status to another column, or up and down to set the order its tickets are grouped in. A ticket moved to a column gets its first status.',
     loading: 'Loading the columns…',
     offline: "Board columns need a connection. Try again when you're online.",
     server: "Couldn't load the columns. Try again in a moment.",
     differ: (differ: number, boards: number) =>
-        `${differ} of this team's ${boards} boards ${differ === 1 ? 'has' : 'have'} different columns now. Saving gives them all the ones below.`,
-    empty: 'No statuses. Drag one here, or pick this column next to a status.',
-    unplaced: 'Not on the board',
-    unplacedHelp: 'Tickets with these statuses are on no board.',
-    blank: 'Give the column a name.',
-    unsaved: 'You have changes that are not saved.',
-    saved: 'Columns saved.',
-    saveOffline: "Not saved: you're offline. Your changes are still here.",
-    saveFailed: "Couldn't save the columns. Your changes are still here; try again in a moment.",
-    moved: 'The columns changed while you were editing. Your changes are on top of the new ones: check them, then save again.',
-    clash: 'Someone else changed these columns. Load theirs to go on; your unsaved changes will be lost.',
+        `${differ} of this team's ${boards} boards ${differ === 1 ? 'has' : 'have'} different columns. To edit columns here, first give every board the ones below. Tickets keep their status.`,
+    adopt: 'Use these columns on every board',
+    none: 'No columns yet. Add one, or add a status.',
+    empty: 'Drag a status here',
+    hidden: 'Hidden',
+    lastColumn: 'A team needs at least one column',
+    saving: 'Saving…',
+    saved: 'Saved.',
+    saveOffline: "Not saved: you're offline. The columns are back as they were.",
+    saveFailed: "Couldn't save that. The columns are back as they were; try again in a moment.",
+    moved: 'Someone else changed these columns, so that change was not made. These are the columns now.',
 } as const
 
-const NOWHERE = ''
+type Edit = (columns: ColumnDraft[]) => ColumnDraft[]
+type Loaded = Pick<TeamColumns, 'version' | 'boards' | 'differ'> & { base: ColumnDraft[] }
+type Open =
+    | { kind: 'add-column' }
+    | { kind: 'rename-column' | 'delete-column'; key: string }
+    | { kind: 'add-status' }
+    | { kind: 'edit-status' | 'delete-status'; id: string }
 
-type Loaded = { version: number; base: ColumnDraft[]; boards: number; differ: number }
+// Someone else's save is met by making the change again on theirs, this many times.
+const TRIES = 3
 
 export function BoardColumnsSection(props: { teamId: string }) {
     const [loaded, setLoaded] = createSignal<Loaded | null>(null)
-    const [drafts, setDrafts] = createSignal<ColumnDraft[]>([])
+    const [columns, setColumns] = createSignal<ColumnDraft[]>([])
     const [problem, setProblem] = createSignal('')
-    const [clash, setClash] = createSignal(false)
-    const [saving, setSaving] = createSignal(false)
     const [note, setNote] = createSignal('')
-    const [newName, setNewName] = createSignal('')
+    const [open, setOpen] = createSignal<Open | null>(null)
     const [draggedStatus, dragStatus] = createSignal<string | null>(null)
     const [draggedColumn, dragColumn] = createSignal<string | null>(null)
+    const [over, setOver] = createSignal<string | null>(null)
 
+    // What the signals above show, for the code between two awaits.
+    let at: Loaded | null = null
+    let now: ColumnDraft[] = []
+    let waiting: Edit[] = []
+    let saving = false
+    // The server's list may have changed while a save was on its way.
+    let readAgain = false
     let alive = true
     // The team and the read the screen waits for: an older answer is dropped.
     let shownFor = ''
     let latest = 0
+    // The key each saved column has had here, so that a column being edited stays itself
+    // when the save that gives it an id comes back.
+    let keys = new Map<string, string>()
+    // Deleted here. The server may not have been told yet, and then still lists them.
+    const gone = new Set<string>()
+    let addStatusButton: HTMLButtonElement | undefined
     onCleanup(() => {
         alive = false
     })
 
-    // One the server has not confirmed yet cannot be put in a column.
-    const statuses = createMemo(() => statusesForTeam(props.teamId).filter((status) => !isTempId(status.id)))
-    const left = () => unplaced(drafts(), statuses())
-    const dirty = () => {
-        const now = loaded()
-        return now !== null && !sameColumns(now.base, drafts())
+    const statuses = () => statusesForTeam(props.teamId)
+    const found = (id: string) => statuses().find((status) => status.id === id)
+    // A status no column holds yet is drawn at the end of the first.
+    const cards = (column: ColumnDraft): Status[] => {
+        const held = column.status_ids.map(found).filter((status) => status !== undefined)
+        return firstColumn(columns())?.key === column.key ? [...held, ...unplaced(columns(), statuses())] : held
     }
-    const blank = () => drafts().some((column) => column.name.trim() === '')
-    const tooLong = () => drafts().some((column) => overMessage('Name', nameCount(column.name)))
     const denied = () => denial('team:write', "change this team's boards")
-    const locked = () => denied() !== undefined || saving()
+    const differs = () => (loaded()?.differ ?? 0) > 0
+    /** Whether columns can be changed: not while the team's boards have different ones. */
+    const locked = () => !can('team:write') || differs()
 
-    function edit(next: ColumnDraft[]) {
-        setNote('')
-        setDrafts(next)
+    function show(next: ColumnDraft[]) {
+        now = next
+        setColumns(next)
     }
-
-    /** Shows what the server has, keeping edits in progress when they do not clash. */
-    function take(result: ColumnsResult, keepEdits: boolean) {
-        if (!result.ok) {
-            // A read that fails behind a list on screen leaves it: Save will say.
-            if (!untrack(loaded)) setProblem(result.reason === 'offline' ? COLUMN_MESSAGES.offline : COLUMN_MESSAGES.server)
-            return
-        }
-        const { version, columns, boards, differ } = result.columns
-        const base = toDrafts(columns)
-        const before = untrack(loaded)
-        const mine = untrack(drafts)
-        let next = base
-        if (keepEdits && before && !sameColumns(before.base, mine)) {
-            const carried = rebase(before.base, base, mine)
-            if (!carried) {
-                setClash(true)
-                return
-            }
-            next = carried
-        }
+    function take(body: TeamColumns, edits: Edit[]) {
+        const base = toDrafts(body.columns, keys)
+        at = { version: body.version, boards: body.boards, differ: body.differ, base }
+        setLoaded(at)
         setProblem('')
-        setClash(false)
-        setLoaded({ version, base, boards, differ })
-        setDrafts(next)
+        show(edits.reduce((list, edit) => edit(list), base))
     }
 
-    async function load(teamId: string, keepEdits: boolean) {
+    async function load(teamId: string) {
         const read = (latest += 1)
         const result = await readTeamColumns(teamId)
-        if (alive && read === latest) take(result, keepEdits)
+        if (!alive || read !== latest || saving) return
+        // A read that fails behind a list on screen leaves it: a save will say.
+        if (result.ok) take(result.columns, waiting)
+        else if (!at) setProblem(result.reason === 'offline' ? COLUMN_MESSAGES.offline : COLUMN_MESSAGES.server)
+    }
+
+    /** Makes a change, shows it, and saves it. `anyway` saves even when nothing differs. */
+    function change(edit: Edit, anyway = false) {
+        if (!at) return
+        const next = edit(now)
+        if (!anyway && sameColumns(next, now)) return
+        show(next)
+        waiting.push(edit)
+        void save()
+    }
+
+    // One at a time; what is changed meanwhile goes in the next.
+    async function save() {
+        if (saving) return
+        saving = true
+        latest += 1 // a read under way is older than this
+        setNote(COLUMN_MESSAGES.saving)
+        const teamId = shownFor
+        let tries = 0
+        let said: string = COLUMN_MESSAGES.saved
+        while (waiting.length > 0 && at) {
+            const edits = waiting
+            const sent = now.map((column) => ({
+                ...column,
+                status_ids: column.status_ids.filter((id) => !gone.has(id) || sync.statuses.some((status) => status.id === id)),
+            }))
+            waiting = []
+            let result = await saveTeamColumns(teamId, at.version, toBody(sent))
+            if (teamId !== shownFor || !alive) return
+            if (result.ok) {
+                result.columns.columns.forEach((column, index) => column.id && sent[index] && keys.set(column.id, sent[index].key))
+                take(result.columns, waiting)
+                tries = 0
+                continue
+            }
+            const failure = result
+            result = failure.reason === 'stale' || failure.reason === 'refused' ? await readTeamColumns(teamId) : failure
+            if (teamId !== shownFor || !alive) return
+            tries += 1
+            if (result.ok && failure.reason === 'stale' && tries < TRIES) {
+                const before = toDrafts(result.columns.columns, keys)
+                const mine = [...edits, ...waiting]
+                if (!sameColumns(mine.reduce((list, edit) => edit(list), before), before)) {
+                    waiting = mine
+                    take(result.columns, mine)
+                    continue
+                }
+            }
+            // Given up: the screen goes back to what the server has.
+            waiting = []
+            if (result.ok) take(result.columns, [])
+            else show(at.base)
+            said =
+                failure.reason === 'stale'
+                    ? COLUMN_MESSAGES.moved
+                    : (failure.message ?? (failure.reason === 'offline' ? COLUMN_MESSAGES.saveOffline : COLUMN_MESSAGES.saveFailed))
+        }
+        saving = false
+        setNote(said)
+        if (readAgain) {
+            readAgain = false
+            void load(teamId)
+        }
     }
 
     // What this device holds of the team's boards and statuses, as one string: when it
@@ -149,83 +217,134 @@ export function BoardColumnsSection(props: { teamId: string }) {
     createEffect(
         () => [props.teamId, held()] as const,
         ([teamId]) => {
-            const moved = teamId !== shownFor
-            shownFor = teamId
-            if (moved) {
+            if (teamId !== shownFor) {
+                shownFor = teamId
+                at = null
+                waiting = []
+                saving = false
+                keys = new Map()
                 setLoaded(null)
-                setDrafts([])
+                show([])
                 setNote('')
                 setProblem('')
-                setClash(false)
+                setOpen(null)
             }
-            // While a save is on its way its own answer is the newer one.
-            if (!untrack(saving)) void load(teamId, !moved)
+            if (saving) readAgain = true
+            else void load(teamId)
         },
     )
 
-    async function save() {
-        const now = loaded()
-        if (!now || locked() || blank() || tooLong()) return
-        const teamId = shownFor
-        setSaving(true)
-        setNote('')
-        const result = await saveTeamColumns(teamId, now.version, toBody(drafts()))
-        if (!alive) return
-        setSaving(false)
-        if (teamId !== shownFor) return
-        if (result.ok) {
-            latest += 1 // a read that began before the save is out of date
-            take(result, false)
-            setNote(COLUMN_MESSAGES.saved)
-        } else if (result.reason === 'stale') {
-            // Carried over if it can be, for the person to look at and save again.
-            await load(teamId, true)
-            if (alive && !clash()) setNote(COLUMN_MESSAGES.moved)
-        } else {
-            setNote(result.message ?? (result.reason === 'offline' ? COLUMN_MESSAGES.saveOffline : COLUMN_MESSAGES.saveFailed))
-        }
-    }
-
-    function dropOn(key: string | null, index?: number) {
+    function dropOn(key: string, index?: number) {
         const status = draggedStatus()
         const column = draggedColumn()
+        endDrag()
+        if (locked()) return
+        if (status) change((list) => placeStatus(list, status, key, index))
+        else if (column && column !== key) {
+            const to = now.findIndex((other) => other.key === key)
+            change((list) => moveColumn(list, column, to))
+        }
+    }
+    function endDrag() {
         dragStatus(null)
         dragColumn(null)
-        if (locked()) return
-        if (status) edit(placeStatus(drafts(), status, key, index))
-        else if (column && key && column !== key) edit(moveColumn(drafts(), column, drafts().findIndex((other) => other.key === key)))
+        setOver(null)
     }
 
-    function add() {
-        const name = newName().trim()
-        if (!name || overMessage('Name', nameCount(name)) || locked()) return
-        edit(addColumn(drafts(), name))
-        setNewName('')
+    async function addStatus(choice: StatusChoice) {
+        setOpen(null)
+        const teamId = shownFor
+        const made = await createStatus({
+            team_id: teamId,
+            name: choice.name,
+            color: choice.color,
+            category: choice.category,
+            position: Math.max(0, ...statuses().map((status) => status.position)) + 1,
+        })
+        // A column names statuses by their real id. With none, the card says what went wrong.
+        const id = await madeOnServer(made.id)
+        if (!id || !alive || teamId !== shownFor || locked()) return
+        await load(teamId)
+        // Sent even when it is where the server put it: a save is what gives the team's
+        // statuses the order they have here.
+        change((list) => placeStatus(list, id, list.some((column) => column.key === choice.column) ? choice.column : (firstColumn(list)?.key ?? ''), choice.index), true)
     }
 
-    // Accessors, not values: a row stays mounted while its place changes.
-    const statusRow = (status: () => Status, column: () => ColumnDraft | null, index: () => number) => (
-        <StatusRow
-            status={status()}
-            column={column()}
-            columns={drafts()}
-            index={index()}
-            locked={locked()}
-            denied={denied()}
-            dragging={draggedStatus() === status().id}
-            onDragStart={() => dragStatus(status().id)}
-            onDragEnd={() => dragStatus(null)}
-            onDrop={() => dropOn(column()?.key ?? null, index())}
-            onPlace={(key, at) => edit(placeStatus(drafts(), status().id, key, at))}
-        />
-    )
-    const found = (id: string) => statuses().find((status) => status.id === id)
+    function editStatus(status: Status, choice: StatusChoice) {
+        const was = status.name
+        const { id } = status
+        setOpen(null)
+        const patch = {
+            ...(choice.name !== was && { name: choice.name }),
+            ...(choice.color !== hueFor(status.color) && { color: choice.color }),
+            ...(choice.category !== status.category && { category: choice.category }),
+        }
+        if (Object.keys(patch).length > 0) void updateStatus(id, patch)
+        if (locked() || isTempId(id)) return
+        change((list) => {
+            // A column still named after its status goes on being (LFW-64).
+            const named = list.map((column) => (column.name === was && column.status_ids.includes(id) ? { ...column, name: choice.name } : column))
+            return placeStatus(named, id, choice.column, choice.index)
+        })
+    }
+
+    async function removeStatus(status: Status, moveTo: string | null, offerUndo: boolean) {
+        setOpen(null)
+        const { id, name } = status
+        gone.add(id)
+        setNote('')
+        if (!(await (offerUndo ? deleteStatusWithUndo(status, moveTo) : deleteStatus(id, moveTo)))) return
+        setNote(`Deleted ${name}.`)
+        addStatusButton?.focus() // the card that had the focus is gone
+    }
+    function askDelete(status: Status) {
+        const { atOnce, moveTo } = deletion(status)
+        if (atOnce) void removeStatus(status, moveTo, true)
+        else setOpen({ kind: 'delete-status', id: status.id })
+    }
+
+    const openStatus = (kind: 'edit-status' | 'delete-status') => {
+        const what = open()
+        return what?.kind === kind && 'id' in what ? found(what.id) : undefined
+    }
+    const openColumn = (kind: 'rename-column' | 'delete-column') => {
+        const what = open()
+        return what?.kind === kind && 'key' in what ? columns().find((column) => column.key === what.key) : undefined
+    }
+    /** Where the dialogs may put a status: each column, and how many others it holds. */
+    const places = (statusId?: string) =>
+        columns().map((column) => ({
+            key: column.key,
+            name: column.name,
+            others: cards(column).filter((status) => status.id !== statusId).length,
+        }))
 
     return (
         <section class="settings__section board-columns" aria-labelledby="board-columns-heading">
-            <h2 id="board-columns-heading" class="t-section">
-                {COLUMN_MESSAGES.heading}
-            </h2>
+            <div class="board-columns__top">
+                <h2 id="board-columns-heading" class="t-section">
+                    {COLUMN_MESSAGES.heading}
+                </h2>
+                <Show when={loaded()}>
+                    <div class="board-columns__add">
+                        <Button variant="secondary" disabled={differs()} disabledReason={denied()} onClick={() => setOpen({ kind: 'add-column' })}>
+                            <Icon name="plus" size={16} />
+                            Add column
+                        </Button>
+                        <Button
+                            ref={(el) => {
+                                addStatusButton = el
+                            }}
+                            variant="secondary"
+                            disabledReason={denied()}
+                            onClick={() => setOpen({ kind: 'add-status' })}
+                        >
+                            <Icon name="plus" size={16} />
+                            Add status
+                        </Button>
+                    </div>
+                </Show>
+            </div>
             <p class="t-meta">{COLUMN_MESSAGES.help}</p>
 
             <Show when={!loaded()}>
@@ -241,241 +360,256 @@ export function BoardColumnsSection(props: { teamId: string }) {
                         {problem()}
                     </p>
                     <div>
-                        <Button variant="secondary" onClick={() => void load(shownFor, false)}>
+                        <Button variant="secondary" onClick={() => void load(shownFor)}>
                             Try again
                         </Button>
                     </div>
                 </Show>
             </Show>
 
+            <Show when={differs() && loaded()}>
+                {(boards) => (
+                    <div class="board-columns__differ">
+                        <p class="t-body">{COLUMN_MESSAGES.differ(boards().differ, boards().boards)}</p>
+                        <Button variant="secondary" disabledReason={denied()} onClick={() => change((list) => list, true)}>
+                            {COLUMN_MESSAGES.adopt}
+                        </Button>
+                    </div>
+                )}
+            </Show>
+
             <Show when={loaded()}>
-                {(now) => (
-                    <>
-                        <Show when={now().differ > 0}>
-                            <p class="t-body board-columns__differ">{COLUMN_MESSAGES.differ(now().differ, now().boards)}</p>
-                        </Show>
-
-                        <ol class="board-columns__list" aria-label="Column order">
-                            <For each={drafts()} keyed={(column) => column.key}>
-                                {(column, index) => {
-                                    const name = () => column().name.trim() || 'new column'
-                                    return (
-                                        <li
-                                            class="board-columns__column"
-                                            aria-label={name()}
-                                            data-dragging={draggedColumn() === column().key ? 'true' : undefined}
-                                            onDragOver={(event) => event.preventDefault()}
-                                            onDrop={(event) => {
-                                                event.preventDefault()
-                                                dropOn(column().key)
-                                            }}
-                                        >
-                                            <div class="board-columns__head">
-                                                <span
-                                                    class="status-editor__handle"
-                                                    draggable={locked() ? 'false' : 'true'}
-                                                    aria-hidden="true"
-                                                    title="Drag to reorder"
-                                                    onDragStart={(event) => {
-                                                        event.dataTransfer?.setData('text/plain', column().key)
-                                                        dragColumn(column().key)
-                                                    }}
-                                                    onDragEnd={() => dragColumn(null)}
-                                                >
-                                                    <Icon name="drag" size={16} />
-                                                </span>
-                                                <div class="board-columns__name">
-                                                    <Input
-                                                        label={`Name of column ${index() + 1}`}
-                                                        hideLabel
-                                                        value={column().name}
-                                                        onInput={(text) => edit(renameColumn(drafts(), column().key, text))}
-                                                        readOnly={locked()}
-                                                        error={
-                                                            column().name.trim() === ''
-                                                                ? COLUMN_MESSAGES.blank
-                                                                : overMessage('Name', nameCount(column().name))
-                                                        }
-                                                    />
-                                                </div>
-                                                <span class="board-columns__actions">
-                                                    <label class="board-columns__shown t-body" for={`column-shown-${column().key}`}>
-                                                        <Checkbox
-                                                            id={`column-shown-${column().key}`}
-                                                            aria-label={`Show ${name()} on boards`}
-                                                            checked={column().is_visible}
-                                                            disabled={locked()}
-                                                            onChange={(event) => edit(showColumn(drafts(), column().key, event.currentTarget.checked))}
-                                                        />
-                                                        Shown
-                                                    </label>
-                                                    <MoveButtons
-                                                        name={`column ${name()}`}
-                                                        first={index() === 0}
-                                                        last={index() === drafts().length - 1}
-                                                        disabledReason={denied()}
-                                                        onMove={(by) => !locked() && edit(moveColumn(drafts(), column().key, index() + by))}
-                                                    />
-                                                    <Button
-                                                        variant="ghost"
-                                                        size="sm"
-                                                        disabledReason={denied()}
-                                                        aria-label={`Delete column ${name()}`}
-                                                        onClick={() => !locked() && edit(removeColumn(drafts(), column().key))}
-                                                    >
-                                                        Delete
-                                                    </Button>
-                                                </span>
-                                            </div>
-                                            <ul class="board-columns__statuses" aria-label={`Statuses in ${name()}`}>
-                                                <For each={column().status_ids.filter(found)} keyed={(id) => id}>
-                                                    {(id, at) => <Show when={found(id())}>{(status) => statusRow(status, column, at)}</Show>}
-                                                </For>
-                                            </ul>
-                                            <Show when={column().status_ids.length === 0}>
-                                                <p class="t-meta board-columns__empty">{COLUMN_MESSAGES.empty}</p>
-                                            </Show>
-                                        </li>
-                                    )
+                <Show when={columns().length === 0}>
+                    <p class="t-meta">{COLUMN_MESSAGES.none}</p>
+                </Show>
+                <ol class="board-columns__board" aria-label="Columns">
+                    <For each={columns()} keyed={(column) => column.key}>
+                        {(column, index) => (
+                            <li
+                                class="board-columns__column"
+                                aria-label={column().name}
+                                data-hidden={column().is_visible ? undefined : 'true'}
+                                data-dragging={draggedColumn() === column().key ? 'true' : undefined}
+                                data-over={over() === column().key ? 'true' : undefined}
+                                onDragOver={(event) => {
+                                    if (!draggedStatus() && !draggedColumn()) return
+                                    event.preventDefault()
+                                    setOver(column().key)
                                 }}
-                            </For>
-                        </ol>
-
-                        <Show when={left().length > 0 || draggedStatus()}>
-                            <div
-                                class="board-columns__column board-columns__column--none"
-                                onDragOver={(event) => event.preventDefault()}
                                 onDrop={(event) => {
                                     event.preventDefault()
-                                    if (draggedStatus()) dropOn(null)
+                                    dropOn(column().key)
                                 }}
                             >
-                                <p class="t-body board-columns__none-title">{COLUMN_MESSAGES.unplaced}</p>
-                                <p class="t-meta board-columns__empty">{COLUMN_MESSAGES.unplacedHelp}</p>
-                                <ul class="board-columns__statuses" aria-label={COLUMN_MESSAGES.unplaced}>
-                                    <For each={left()} keyed={(status) => status.id}>
-                                        {(status, at) => statusRow(status, () => null, at)}
+                                <div
+                                    class="board-columns__head"
+                                    draggable={locked() ? 'false' : 'true'}
+                                    onDragStart={(event) => {
+                                        event.dataTransfer?.setData('text/plain', column().name)
+                                        dragColumn(column().key)
+                                    }}
+                                    onDragEnd={endDrag}
+                                >
+                                    <h3 class="board-columns__name t-body">{column().name}</h3>
+                                    <span class="t-meta">{column().is_visible ? cards(column()).length : COLUMN_MESSAGES.hidden}</span>
+                                    <Show when={!locked()}>
+                                        <RowMenu label={`Actions for column ${column().name}`}>
+                                            <RowMenuItem onSelect={() => setOpen({ kind: 'rename-column', key: column().key })}>Rename…</RowMenuItem>
+                                            <RowMenuItem
+                                                disabledReason={index() === 0 ? 'Already first' : undefined}
+                                                onSelect={() => change((list) => moveColumn(list, column().key, index() - 1))}
+                                            >
+                                                Move left
+                                            </RowMenuItem>
+                                            <RowMenuItem
+                                                disabledReason={index() === columns().length - 1 ? 'Already last' : undefined}
+                                                onSelect={() => change((list) => moveColumn(list, column().key, index() + 1))}
+                                            >
+                                                Move right
+                                            </RowMenuItem>
+                                            <RowMenuItem
+                                                onSelect={() => {
+                                                    const { key, is_visible } = column()
+                                                    change((list) => showColumn(list, key, !is_visible))
+                                                }}
+                                            >
+                                                {column().is_visible ? 'Hide on boards' : 'Show on boards'}
+                                            </RowMenuItem>
+                                            <hr class="row-menu__rule" />
+                                            <RowMenuItem
+                                                destructive
+                                                disabledReason={columns().length === 1 ? COLUMN_MESSAGES.lastColumn : undefined}
+                                                onSelect={() => {
+                                                    const { key } = column()
+                                                    if (cards(column()).length > 0) setOpen({ kind: 'delete-column', key })
+                                                    else change((list) => removeColumn(list, key, null))
+                                                }}
+                                            >
+                                                Delete
+                                            </RowMenuItem>
+                                        </RowMenu>
+                                    </Show>
+                                </div>
+                                <ul class="board-columns__cards" aria-label={`Statuses in ${column().name}`}>
+                                    <For each={cards(column())} keyed={(status) => status.id}>
+                                        {(status, place) => (
+                                            <li
+                                                class="board-columns__slot"
+                                                data-over={over() === status().id && draggedStatus() !== status().id ? 'true' : undefined}
+                                                onDragOver={(event) => {
+                                                    if (!draggedStatus()) return
+                                                    event.preventDefault()
+                                                    event.stopPropagation()
+                                                    setOver(status().id)
+                                                }}
+                                                onDrop={(event) => {
+                                                    if (!draggedStatus()) return
+                                                    event.preventDefault()
+                                                    event.stopPropagation()
+                                                    if (draggedStatus() === status().id) endDrag()
+                                                    else dropOn(column().key, place())
+                                                }}
+                                            >
+                                                <StatusCard
+                                                    status={status()}
+                                                    draggable={!locked() && !isTempId(status().id)}
+                                                    dragging={draggedStatus() === status().id}
+                                                    onDragStart={() => dragStatus(status().id)}
+                                                    onDragEnd={endDrag}
+                                                    onOpen={() => setOpen({ kind: 'edit-status', id: status().id })}
+                                                />
+                                                <StatusProblem statusId={status().id} />
+                                            </li>
+                                        )}
                                     </For>
                                 </ul>
-                            </div>
-                        </Show>
+                                <Show when={cards(column()).length === 0}>
+                                    <p class="t-meta board-columns__empty">{COLUMN_MESSAGES.empty}</p>
+                                </Show>
+                            </li>
+                        )}
+                    </For>
+                </ol>
+                <p class="t-meta board-columns__note" role="status">
+                    {note()}
+                </p>
+            </Show>
 
-                        <form
-                            class="board-columns__new"
-                            aria-label="Add a column"
-                            onSubmit={(event) => {
-                                event.preventDefault()
-                                add()
-                            }}
-                        >
-                            <Input label="New column name" value={newName()} onInput={setNewName} error={overMessage('Name', nameCount(newName()))} />
-                            <Button type="submit" variant="secondary" disabled={newName().trim() === ''} disabledReason={denied()}>
-                                Add column
-                            </Button>
-                        </form>
-
-                        <Show when={clash()}>
-                            <p class="t-body board-columns__problem" role="alert">
-                                {COLUMN_MESSAGES.clash}
-                            </p>
-                            <div>
-                                <Button variant="secondary" onClick={() => void load(shownFor, false)}>
-                                    Load their columns
-                                </Button>
-                            </div>
-                        </Show>
-
-                        <div class="board-columns__save">
-                            <Button
-                                disabled={saving() || clash() || blank() || tooLong() || (!dirty() && now().differ === 0)}
-                                disabledReason={denied()}
-                                onClick={() => void save()}
-                            >
-                                {saving() ? 'Saving…' : 'Save columns'}
-                            </Button>
-                            <Show when={dirty() && !saving() && !clash()}>
-                                <Button variant="ghost" onClick={() => edit(now().base)}>
-                                    Discard changes
-                                </Button>
-                            </Show>
-                            <p class="t-meta" role="status">
-                                {note() || (dirty() && can('team:write') ? COLUMN_MESSAGES.unsaved : '')}
-                            </p>
-                        </div>
-                    </>
+            <Show when={open()?.kind === 'add-column'}>
+                <ColumnDialog
+                    onClose={() => setOpen(null)}
+                    onSave={(name) => {
+                        const key = newKey()
+                        setOpen(null)
+                        change((list) => addColumn(list, key, name))
+                    }}
+                />
+            </Show>
+            <Show when={openColumn('rename-column')}>
+                {(column) => (
+                    <ColumnDialog
+                        name={untrack(column).name}
+                        onClose={() => setOpen(null)}
+                        onSave={(name) => {
+                            const { key } = column()
+                            setOpen(null)
+                            change((list) => renameColumn(list, key, name))
+                        }}
+                    />
+                )}
+            </Show>
+            <Show when={openColumn('delete-column')}>
+                {(column) => (
+                    <DeleteColumnDialog
+                        name={column().name}
+                        count={cards(column()).length}
+                        others={columns().filter((other) => other.key !== column().key)}
+                        onClose={() => setOpen(null)}
+                        onDelete={(to) => {
+                            const { key } = column()
+                            // Those only drawn here go too, which is a no-op for the rest.
+                            const ids = cards(column()).map((status) => status.id).filter((id) => !isTempId(id))
+                            setOpen(null)
+                            change((list) => {
+                                const target = list.some((other) => other.key === to) ? to : (firstColumn(list.filter((other) => other.key !== key))?.key ?? null)
+                                return target === null ? list : ids.reduce((next, id) => placeStatus(next, id, target), removeColumn(list, key, target))
+                            })
+                        }}
+                    />
+                )}
+            </Show>
+            <Show when={open()?.kind === 'add-status'}>
+                <StatusDialog
+                    columns={differs() ? [] : places()}
+                    column={untrack(() => firstColumn(columns())?.key ?? '')}
+                    onClose={() => setOpen(null)}
+                    onSave={(choice) => void addStatus(choice)}
+                />
+            </Show>
+            <Show when={openStatus('edit-status')}>
+                {(status) => (
+                    <StatusDialog
+                        status={status()}
+                        columns={locked() || isTempId(status().id) ? [] : places(status().id)}
+                        column={untrack(() => columns().find((column) => cards(column).some((one) => one.id === status().id))?.key ?? '')}
+                        index={untrack(() => Math.max(0, ...columns().map((column) => cards(column).findIndex((one) => one.id === status().id))))}
+                        onClose={() => setOpen(null)}
+                        onSave={(choice) => editStatus(status(), choice)}
+                        onDelete={() => askDelete(status())}
+                    />
+                )}
+            </Show>
+            <Show when={openStatus('delete-status')}>
+                {(status) => (
+                    <DeleteStatusDialog status={status()} onClose={() => setOpen(null)} onConfirm={(moveTo) => void removeStatus(status(), moveTo, false)} />
                 )}
             </Show>
         </section>
     )
 }
 
-type StatusRowProps = {
+type StatusCardProps = {
     status: Status
-    /** The column it is in, or null for none. */
-    column: ColumnDraft | null
-    columns: ColumnDraft[]
-    index: number
-    locked: boolean
-    denied: string | undefined
+    draggable: boolean
     dragging: boolean
     onDragStart: () => void
     onDragEnd: () => void
-    onDrop: () => void
-    onPlace: (key: string | null, index?: number) => void
+    onOpen: () => void
 }
 
-function StatusRow(props: StatusRowProps) {
+// Not a <button>: Firefox does not start a drag from inside one.
+function StatusCard(props: StatusCardProps) {
+    const type = () => CATEGORIES.find((category) => category.value === props.status.category)?.label
+    const editable = () => can('team:write')
     return (
-        <li
-            class="board-columns__status"
+        <div
+            class="board-columns__card"
+            role={editable() ? 'button' : undefined}
+            tabindex={editable() ? 0 : undefined}
+            aria-label={editable() ? `Edit status ${props.status.name}` : undefined}
             data-dragging={props.dragging ? 'true' : undefined}
-            onDragOver={(event) => event.preventDefault()}
-            onDrop={(event) => {
-                event.preventDefault()
+            draggable={props.draggable ? 'true' : 'false'}
+            onDragStart={(event) => {
                 event.stopPropagation()
-                props.onDrop()
+                event.dataTransfer?.setData('text/plain', props.status.name)
+                props.onDragStart()
+            }}
+            onDragEnd={() => props.onDragEnd()}
+            onClick={() => editable() && props.onOpen()}
+            onKeyDown={(event) => {
+                if (!editable() || (event.key !== 'Enter' && event.key !== ' ')) return
+                event.preventDefault()
+                props.onOpen()
             }}
         >
             <span
-                class="status-editor__handle"
-                draggable={props.locked ? 'false' : 'true'}
+                class="board-columns__dot"
+                data-started={isStarted(props.status) ? 'true' : undefined}
+                style={{ '--dot': `var(--${hueFor(props.status.color)}-fg)` }}
                 aria-hidden="true"
-                title="Drag to another place or column"
-                onDragStart={(event) => {
-                    event.dataTransfer?.setData('text/plain', props.status.id)
-                    props.onDragStart()
-                }}
-                onDragEnd={() => props.onDragEnd()}
-            >
-                <Icon name="drag" size={16} />
-            </span>
-            <StatusPill label={props.status.name} hue={hueFor(props.status.color)} active={isStarted(props.status)} />
-            <span class="board-columns__pick">
-                <Select
-                    label={`Column for ${props.status.name}`}
-                    hideLabel
-                    value={props.column?.key ?? NOWHERE}
-                    options={[
-                        ...props.columns.map((column) => ({ value: column.key, label: column.name.trim() || 'New column' })),
-                        { value: NOWHERE, label: COLUMN_MESSAGES.unplaced },
-                    ]}
-                    onChange={(key) => props.onPlace(key === NOWHERE ? null : key)}
-                    disabled={props.locked}
-                />
-            </span>
-            <Show when={props.column}>
-                {(column) => (
-                    <span class="board-columns__actions">
-                        <MoveButtons
-                            name={`status ${props.status.name}`}
-                            first={props.index === 0}
-                            last={props.index === column().status_ids.length - 1}
-                            disabledReason={props.denied}
-                            onMove={(by) => !props.locked && props.onPlace(column().key, props.index + by)}
-                        />
-                    </span>
-                )}
-            </Show>
-        </li>
+            />
+            <span class="board-columns__card-name t-body">{props.status.name}</span>
+            <span class="board-columns__card-type t-meta">{type()}</span>
+        </div>
     )
 }
